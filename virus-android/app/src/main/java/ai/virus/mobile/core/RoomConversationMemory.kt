@@ -40,6 +40,8 @@ class RoomConversationMemory(
                 )
             }
 
+    suspend fun count(): Int = database.messages().count()
+
     suspend fun clear() {
         database.messages().deleteAll()
     }
