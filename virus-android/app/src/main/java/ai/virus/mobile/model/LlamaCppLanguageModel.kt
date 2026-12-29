@@ -49,6 +49,10 @@ class LlamaCppLanguageModel(
     fun cancel() = engine.cancel()
 
     suspend fun unload() = withContext(Dispatchers.IO) {
+        shutdown()
+    }
+
+    fun shutdown() {
         if (isLoaded) {
             engine.unload()
             isLoaded = false
