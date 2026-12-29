@@ -9,24 +9,11 @@ set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
-set(GGML_VULKAN ON CACHE BOOL "" FORCE)
+set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
 set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 
-# Android NDK ships the Vulkan C headers, but not the Vulkan-Hpp C++ header.
-# Fetch the matching Khronos headers and let FindVulkan use the NDK loader.
-FetchContent_Declare(
-    vulkan_headers
-    GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git
-    GIT_TAG v1.3.290
-    GIT_SHALLOW TRUE
-)
-FetchContent_GetProperties(vulkan_headers)
-if(NOT vulkan_headers_POPULATED)
-    FetchContent_Populate(vulkan_headers)
-endif()
-set(Vulkan_INCLUDE_DIR "${vulkan_headers_SOURCE_DIR}/include" CACHE PATH "" FORCE)
-find_library(Vulkan_LIBRARY NAMES vulkan REQUIRED)
+# CPU-only stabilization build: Vulkan is intentionally disabled until runtime testing.
 
 FetchContent_Declare(
     llama_cpp
