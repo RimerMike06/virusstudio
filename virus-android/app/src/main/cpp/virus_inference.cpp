@@ -247,6 +247,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     std::string output;
     const auto generation_started = SteadyClock::now();
     bool first_token_logged = false;
+    double time_to_first_token_seconds = 0.0;
     int generated_tokens = 0;
     bool decode_failed = false;
     bool cancelled = false;
@@ -257,7 +258,8 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         }
         const llama_token token = llama_sampler_sample(sampler, ctx, -1);
         if (!first_token_logged) {
-            LOGE("First token sampled");
+            time_to_first_token_seconds = std::chrono::duration<double>(SteadyClock::now() - inference_started).count();
+            LOGE("First token sampled: time_to_first_token=%.3f sec", time_to_first_token_seconds);
             set_status("Первый токен получен; генерация ответа");
             first_token_logged = true;
         }
@@ -300,11 +302,12 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     const double total_seconds = std::chrono::duration<double>(SteadyClock::now() - inference_started).count();
     const double prefill_rate = prefill_seconds > 0.0 ? token_count / prefill_seconds : 0.0;
     const double generation_rate = generation_seconds > 0.0 ? generated_tokens / generation_seconds : 0.0;
-    char final_status[224];
+    char final_status[320];
     std::snprintf(final_status, sizeof(final_status),
-                  "%s · вход %.1f сек (%.1f ток/с) · ответ %.1f сек · всего %.1f сек",
+                  "%s · TTFT %.2f сек · prefill %.2f сек (%.1f ток/с) · ответ %d токенов за %.2f сек (%.1f ток/с) · всего %.2f сек",
                   cancelled ? "Остановлено" : (decode_failed ? "Ошибка декодирования" : "Готово"),
-                  prefill_seconds, prefill_rate, generation_seconds, total_seconds);
+                  time_to_first_token_seconds, prefill_seconds, prefill_rate,
+                  generated_tokens, generation_seconds, generation_rate, total_seconds);
     set_status(final_status);
     llama_sampler_free(sampler);
     llama_free(ctx);
