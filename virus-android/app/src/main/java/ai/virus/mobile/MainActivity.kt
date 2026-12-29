@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -78,6 +79,7 @@ class MainActivity : ComponentActivity() {
             var modelStatus by remember { mutableStateOf("Модель не выбрана. Импортируй GGUF-файл.") }
             var importing by remember { mutableStateOf(false) }
             var chatStatus by remember { mutableStateOf("Чат готов. Выбери локальную модель для ответов ИИ.") }
+            var inferenceStatus by remember { mutableStateOf("Ожидание запроса") }
             val listState = rememberLazyListState()
             val voice = remember {
                 VirusVoice(applicationContext) { ready -> voiceReady = ready }
@@ -122,6 +124,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(sending) {
+                while (sending) {
+                    inferenceStatus = activeLanguageModel?.diagnosticStatus() ?: "Модель не подключена"
+                    delay(500)
+                }
+                inferenceStatus = activeLanguageModel?.diagnosticStatus() ?: "Модель не подключена"
+            }
+
             LaunchedEffect(chat.size) {
                 if (chat.isNotEmpty()) listState.animateScrollToItem(chat.lastIndex)
             }
@@ -135,6 +145,7 @@ class MainActivity : ComponentActivity() {
                         Text(core.personality.name, style = MaterialTheme.typography.headlineLarge)
                         Text("Локальное ядро VIRUS AI", style = MaterialTheme.typography.titleMedium)
                         Text(chatStatus, style = MaterialTheme.typography.bodySmall)
+                        Text("ДИАГНОСТИКА: $inferenceStatus", style = MaterialTheme.typography.bodySmall)
 
                         LazyColumn(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
