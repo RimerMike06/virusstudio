@@ -1,8 +1,8 @@
-name: Build App
+name: Build Android APK
 on:
   push: { branches: ["main"] }
   workflow_dispatch:
-permissions: { contents: write }
+permissions: { contents: read }
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,17 +20,14 @@ jobs:
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools" > /dev/null || true
 
-      - name: Ensure valid keystore
+      - name: Create temporary signing key
         run: |
-          if ! keytool -list -keystore release.keystore -storepass "keystore_pass_2024" -alias key0 >/dev/null 2>&1; then
-            rm -f release.keystore
-            keytool -genkeypair -v -keystore release.keystore -storetype PKCS12 -alias key0 -keyalg RSA -keysize 2048 -validity 10000 -storepass "keystore_pass_2024" -keypass "keystore_pass_2024" -dname "CN=App, OU=Dev, O=Dev, L=City, S=State, C=US"
-            git config user.name "github-actions"
-            git config user.email "actions@github.com"
-            git add release.keystore
-            git commit -m "Fix release keystore [skip ci]" || true
-            git push || true
-          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/virus-studio-temporary.keystore"
+          STORE_PASS="$(openssl rand -hex 24)"
+          keytool -genkeypair -noprompt -keystore "$KEYSTORE_PATH" -storetype PKCS12 -alias virusstudio -keyalg RSA -keysize 2048 -validity 365 -storepass "$STORE_PASS" -keypass "$STORE_PASS" -dname "CN=Virus Studio Test Build, OU=Development, O=Virus Studio, L=Local, S=Local, C=NL"
+          echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=virusstudio" >> "$GITHUB_ENV"
 
       - name: Config
         run: |
@@ -51,7 +48,7 @@ jobs:
           mkdir -p _apk_build/www
           rsync -a --exclude='_apk_build' --exclude='.git' --exclude='.github' --exclude='*.apk' --exclude='*.aab' --exclude='release.keystore' --exclude='builder-config.json' --exclude='capacitor.config.json' ./ _apk_build/www/
           cp capacitor.config.json _apk_build/
-          cp release.keystore _apk_build/
+          cp "$KEYSTORE_PATH" _apk_build/release.keystore
           cd _apk_build
           echo '{"name":"app","private":true}' > package.json
           npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
@@ -97,9 +94,9 @@ jobs:
               signingConfigs {
                   release {
                       storeFile file("../../release.keystore")
-                      storePassword "keystore_pass_2024"
-                      keyAlias "key0"
-                      keyPassword "keystore_pass_2024"
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("KEY_ALIAS")
+                      keyPassword System.getenv("KEYSTORE_PASSWORD")
                   }
               }
 
