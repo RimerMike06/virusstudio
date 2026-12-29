@@ -247,6 +247,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     std::string output;
     const auto generation_started = SteadyClock::now();
     bool first_token_logged = false;
+    int generated_tokens = 0;
     bool decode_failed = false;
     bool cancelled = false;
     for (int i = 0; i < max_tokens; ++i) {
@@ -275,13 +276,14 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         }
 
         llama_sampler_accept(sampler, token);
-        if ((i + 1) % 8 == 0) {
+        ++generated_tokens;
+        if (generated_tokens % 8 == 0) {
             const double generation_seconds = std::chrono::duration<double>(SteadyClock::now() - generation_started).count();
-            const double generation_rate = generation_seconds > 0.0 ? (i + 1) / generation_seconds : 0.0;
+            const double generation_rate = generation_seconds > 0.0 ? generated_tokens / generation_seconds : 0.0;
             char generation_progress[160];
             std::snprintf(generation_progress, sizeof(generation_progress),
                           "Генерация: %d токенов · %.1f сек · %.1f ток/с",
-                          i + 1, generation_seconds, generation_rate);
+                          generated_tokens, generation_seconds, generation_rate);
             set_status(generation_progress);
         }
         llama_batch next = llama_batch_get_one(const_cast<llama_token *>(&token), 1);
@@ -297,7 +299,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     const double generation_seconds = std::chrono::duration<double>(SteadyClock::now() - generation_started).count();
     const double total_seconds = std::chrono::duration<double>(SteadyClock::now() - inference_started).count();
     const double prefill_rate = prefill_seconds > 0.0 ? token_count / prefill_seconds : 0.0;
-    const double generation_rate = generation_seconds > 0.0 ? output.size() / generation_seconds : 0.0;
+    const double generation_rate = generation_seconds > 0.0 ? generated_tokens / generation_seconds : 0.0;
     char final_status[224];
     std::snprintf(final_status, sizeof(final_status),
                   "%s · вход %.1f сек (%.1f ток/с) · ответ %.1f сек · всего %.1f сек",
