@@ -5,6 +5,7 @@
 #include <vector>
 #include <mutex>
 #include <atomic>
+#include <string>
 #include "llama.h"
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "VIRUS-LLAMA", __VA_ARGS__)
@@ -13,10 +14,23 @@ static std::mutex engine_mutex;
 static llama_model *loaded_model = nullptr;
 static std::string loaded_model_path;
 static std::atomic<bool> cancel_requested(false);
+static std::mutex status_mutex;
+static std::string inference_status = "Ожидание запроса";
+
+static void set_status(const char *value) {
+    std::lock_guard<std::mutex> lock(status_mutex);
+    inference_status = value;
+}
 
 static void throw_java(JNIEnv *env, const char *message) {
     jclass exception_class = env->FindClass("java/lang/IllegalStateException");
     if (exception_class != nullptr) env->ThrowNew(exception_class, message);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_ai_virus_mobile_model_LlamaCppEngine_nativeStatus(JNIEnv *env, jobject) {
+    std::lock_guard<std::mutex> lock(status_mutex);
+    return env->NewStringUTF(inference_status.c_str());
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -58,6 +72,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeLoad(JNIEnv *env, jobject, jstri
 extern "C" JNIEXPORT void JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeCancel(JNIEnv *, jobject) {
     cancel_requested.store(true);
+    set_status("Получена команда остановки");
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -94,12 +109,15 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     }
 
     LOGE("Generation requested: prompt_chars=%zu max_tokens=%d", prompt_text.size(), max_tokens);
+    set_status("Запрос принят; ожидание движка");
     std::lock_guard<std::mutex> lock(engine_mutex);
+    set_status("Проверка загруженной модели");
     if (loaded_model == nullptr || loaded_model_path != requested_path) {
         throw_java(env, "Модель не загружена или была заменена. Подключи её заново.");
         return nullptr;
     }
     cancel_requested.store(false);
+    set_status("Создание контекста модели");
 
     llama_context_params ctx_params = llama_context_default_params();
     ctx_params.n_ctx = 2048;
@@ -111,6 +129,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         return nullptr;
     }
 
+    set_status("Токенизация запроса");
     const llama_vocab *vocab = llama_model_get_vocab(loaded_model);
     const int needed = -llama_tokenize(vocab, prompt_text.c_str(),
         static_cast<int>(prompt_text.size()), nullptr, 0, true, true);
@@ -137,6 +156,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         throw_java(env, "Генерация остановлена до обработки запроса.");
         return nullptr;
     }
+    set_status("Обработка входного текста моделью");
     LOGE("Starting prompt decode");
     llama_batch batch = llama_batch_get_one(tokens.data(), token_count);
     if (llama_decode(ctx, batch) != 0) {
@@ -146,6 +166,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     }
 
     LOGE("Prompt decode completed");
+    set_status("Вход обработан; запуск генерации");
     llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
     if (sampler == nullptr) {
         llama_free(ctx);
@@ -166,6 +187,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         const llama_token token = llama_sampler_sample(sampler, ctx, -1);
         if (!first_token_logged) {
             LOGE("First token sampled");
+            set_status("Первый токен получен; генерация ответа");
             first_token_logged = true;
         }
         if (llama_vocab_is_eog(vocab, token)) break;
@@ -192,6 +214,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
     LOGE("Generation loop finished: output_bytes=%zu cancelled=%d decode_failed=%d",
          output.size(), cancelled ? 1 : 0, decode_failed ? 1 : 0);
+    set_status(cancelled ? "Генерация остановлена" : (decode_failed ? "Ошибка декодирования" : "Генерация завершена"));
     llama_sampler_free(sampler);
     llama_free(ctx);
     if (decode_failed) {
