@@ -1,0 +1,256 @@
+name: Build App
+on:
+  push: { branches: ["main"] }
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: true }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: "temurin", java-version: "21" }
+      - uses: android-actions/setup-android@v4
+
+      - name: Accept licenses and install SDK 36
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools" > /dev/null || true
+
+      - name: Ensure valid keystore
+        run: |
+          if ! keytool -list -keystore release.keystore -storepass "keystore_pass_2024" -alias key0 >/dev/null 2>&1; then
+            rm -f release.keystore
+            keytool -genkeypair -v -keystore release.keystore -storetype PKCS12 -alias key0 -keyalg RSA -keysize 2048 -validity 10000 -storepass "keystore_pass_2024" -keypass "keystore_pass_2024" -dname "CN=App, OU=Dev, O=Dev, L=City, S=State, C=US"
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add release.keystore
+            git commit -m "Fix release keystore [skip ci]" || true
+            git push || true
+          fi
+
+      - name: Config
+        run: |
+          node -e '
+            const fs=require("fs");
+            let c={appName:"App",appId:"com.app.id",apkName:"app.apk",buildType:"apk"};
+            try{Object.assign(c,JSON.parse(fs.readFileSync("builder-config.json","utf8")))}catch(e){}
+            c.apkName=(c.apkName||"app.apk").replace(/[^a-zA-Z0-9._-]/g,"_");
+            fs.writeFileSync("capacitor.config.json",JSON.stringify({appId:c.appId,appName:c.appName,webDir:"www"}));
+            fs.appendFileSync(process.env.GITHUB_ENV,"APK="+c.apkName+"\nNAME="+c.appName+"\nAPP_ID="+c.appId+"\nBTYPE="+c.buildType+"\n");
+          '
+
+      - name: Build
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          mkdir -p _apk_build/www
+          rsync -a --exclude='_apk_build' --exclude='.git' --exclude='.github' --exclude='*.apk' --exclude='*.aab' --exclude='release.keystore' --exclude='builder-config.json' --exclude='capacitor.config.json' ./ _apk_build/www/
+          cp capacitor.config.json _apk_build/
+          cp release.keystore _apk_build/
+          cd _apk_build
+          echo '{"name":"app","private":true}' > package.json
+          npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap add android
+          npx cap sync android
+          cd android
+
+          sed -i 's|distributionUrl=.*|distributionUrl=https\://services.gradle.org/distributions/gradle-8.13-all.zip|' gradle/wrapper/gradle-wrapper.properties
+
+          node -e '
+            const fs = require("fs");
+            const p = "build.gradle";
+            let src = fs.readFileSync(p, "utf8");
+            src = src.replace(/com.android.tools.build:gradle:[0-9.]+/g, "com.android.tools.build:gradle:8.10.1");
+            fs.writeFileSync(p, src);
+          '
+
+          node -e '
+            const fs = require("fs");
+            const p = "variables.gradle";
+            let src = fs.readFileSync(p, "utf8");
+            src = src.replace(/compileSdkVersion\s*=\s*\d+/g, "compileSdkVersion = 36");
+            src = src.replace(/targetSdkVersion\s*=\s*\d+/g, "targetSdkVersion = 36");
+            src = src.replace(/minSdkVersion\s*=\s*\d+/g, "minSdkVersion = 24");
+            fs.writeFileSync(p, src);
+          '
+
+          cat > app/build.gradle << EOF
+          apply plugin: 'com.android.application'
+
+          android {
+              namespace "$APP_ID"
+              compileSdk 36
+
+              defaultConfig {
+                  applicationId "$APP_ID"
+                  minSdk 24
+                  targetSdk 36
+                  versionCode $VERSION_CODE
+                  versionName "$VERSION_NAME"
+              }
+
+              signingConfigs {
+                  release {
+                      storeFile file("../../release.keystore")
+                      storePassword "keystore_pass_2024"
+                      keyAlias "key0"
+                      keyPassword "keystore_pass_2024"
+                  }
+              }
+
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_21
+                  targetCompatibility JavaVersion.VERSION_21
+              }
+          }
+
+          repositories {
+              flatDir{
+                  dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+              }
+          }
+
+          dependencies {
+              implementation fileTree(include: ['*.jar'], dir: 'libs')
+              implementation project(':capacitor-android')
+              if (findProject(':capacitor-cordova-android-plugins') != null) {
+                  implementation project(':capacitor-cordova-android-plugins')
+              }
+              implementation "androidx.appcompat:appcompat:1.7.0"
+              implementation "androidx.core:core-splashscreen:1.0.1"
+              implementation "androidx.biometric:biometric:1.1.0"
+          }
+
+          apply from: 'capacitor.build.gradle'
+          EOF
+
+          # Разрешения для микрофона / голосового чата / записи
+          node -e '
+            const fs = require("fs");
+            const p = "app/src/main/AndroidManifest.xml";
+            if (fs.existsSync(p)) {
+              let s = fs.readFileSync(p, "utf8");
+              let add = "";
+              if (!s.includes("android.permission.RECORD_AUDIO")) {
+                add += "    <uses-permission android:name=\"android.permission.RECORD_AUDIO\" />\n";
+              }
+              if (!s.includes("android.permission.MODIFY_AUDIO_SETTINGS")) {
+                add += "    <uses-permission android:name=\"android.permission.MODIFY_AUDIO_SETTINGS\" />\n";
+              }
+              if (add && s.includes("<application")) {
+                s = s.replace("<application", add + "    <application");
+                fs.writeFileSync(p, s);
+              }
+            }
+          '
+
+          # Нативный плагин биометрии для всех будущих приложений
+          PKG_DIR="app/src/main/java/$(echo "$APP_ID" | tr '.' '/')"
+          mkdir -p "$PKG_DIR"
+
+          cat > "$PKG_DIR/BiometricAuthPlugin.java" << EOF
+          package $APP_ID;
+
+          import androidx.biometric.BiometricManager;
+          import androidx.biometric.BiometricPrompt;
+          import androidx.core.content.ContextCompat;
+          import androidx.fragment.app.FragmentActivity;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import java.util.concurrent.Executor;
+
+          @CapacitorPlugin(name = "BiometricAuth")
+          public class BiometricAuthPlugin extends Plugin {
+              @PluginMethod
+              public void isAvailable(PluginCall call) {
+                  BiometricManager bm = BiometricManager.from(getContext());
+                  int can = bm.canAuthenticate(
+                      BiometricManager.Authenticators.BIOMETRIC_STRONG |
+                      BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                  );
+                  JSObject ret = new JSObject();
+                  ret.put("available", can == BiometricManager.BIOMETRIC_SUCCESS);
+                  ret.put("code", can);
+                  call.resolve(ret);
+              }
+
+              @PluginMethod
+              public void authenticate(PluginCall call) {
+                  FragmentActivity activity = getActivity();
+                  if (activity == null) { call.reject("Activity not available"); return; }
+                  Executor executor = ContextCompat.getMainExecutor(activity);
+                  BiometricPrompt prompt = new BiometricPrompt(activity, executor,
+                      new BiometricPrompt.AuthenticationCallback() {
+                          @Override
+                          public void onAuthenticationError(int code, CharSequence msg) {
+                              super.onAuthenticationError(code, msg);
+                              call.reject(msg.toString(), String.valueOf(code));
+                          }
+                          @Override
+                          public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult res) {
+                              super.onAuthenticationSucceeded(res);
+                              JSObject out = new JSObject();
+                              out.put("success", true);
+                              call.resolve(out);
+                          }
+                      });
+                  BiometricPrompt.PromptInfo info = new BiometricPrompt.PromptInfo.Builder()
+                      .setTitle(call.getString("title", "Вход в приложение"))
+                      .setSubtitle(call.getString("subtitle", "Отпечаток пальца или пароль устройства"))
+                      .setAllowedAuthenticators(
+                          BiometricManager.Authenticators.BIOMETRIC_STRONG |
+                          BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                      )
+                      .build();
+                  activity.runOnUiThread(() -> {
+                      try { prompt.authenticate(info); } catch (Exception e) { call.reject(e.getMessage()); }
+                  });
+              }
+          }
+          EOF
+
+          cat > "$PKG_DIR/MainActivity.java" << EOF
+          package $APP_ID;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(BiometricAuthPlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          }
+          EOF
+
+          chmod +x gradlew
+          if [ "$BTYPE" = "aab" ]; then
+            ./gradlew bundleRelease
+            cp app/build/outputs/bundle/release/app-release.aab "../../$APK"
+          else
+            ./gradlew assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk "../../$APK"
+          fi
+          echo "OUT=$APK" >> $GITHUB_ENV
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: ${{ env.NAME }} v1.0.${{ github.run_number }}
+          files: ${{ env.OUT }}

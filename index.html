@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <title>Virus Studio Mobile</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<header class="topbar">
+  <button class="brand" id="homeBtn" aria-label="Главная"><span class="logo">V</span><span><b>VIRUS STUDIO</b><small>Mobile workspace</small></span></button>
+  <div class="top-actions">
+    <button class="icon-btn" id="openBtn" title="Открыть файл">↗</button>
+    <button class="icon-btn" id="saveBtn" title="Скачать файл">↓</button>
+    <button class="icon-btn accent" id="settingsBtn" title="Настройки ИИ">⚙</button>
+  </div>
+</header>
+<main>
+  <section class="workspace">
+    <div class="section-head">
+      <div><small class="eyebrow">МОЙ ПРОЕКТ</small><h1 id="projectTitle">Новый проект</h1></div>
+      <button class="pill-btn" id="newFileBtn">＋ Файл</button>
+    </div>
+    <div class="file-strip" id="fileStrip" aria-label="Файлы проекта"></div>
+    <div class="editor-card">
+      <div class="editor-head"><span class="live-dot"></span><span id="activeFile">main.kt</span><span class="editor-lang" id="fileLang">KOTLIN</span></div>
+      <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Редактор кода"></textarea>
+      <div class="editor-foot"><span id="lineInfo">Строка 1</span><span id="saveState">Изменения сохранены локально</span></div>
+    </div>
+    <div class="quick-actions">
+      <button class="action-card" id="aiExplain"><span class="action-icon">✦</span><span><b>Объяснить код</b><small>Спросить ИИ</small></span></button>
+      <button class="action-card" id="aiFix"><span class="action-icon">⌁</span><span><b>Найти ошибку</b><small>Проверить код</small></span></button>
+    </div>
+    <div class="console-card">
+      <div class="console-head"><span>● КОНСОЛЬ</span><button id="clearConsole">Очистить</button></div>
+      <div id="consoleOutput">Virus Studio готова. Выбери файл и начни писать код.</div>
+    </div>
+  </section>
+
+  <section class="assistant-panel" id="assistantPanel">
+    <div class="assistant-head">
+      <div class="assistant-avatar">✦</div>
+      <div class="assistant-name"><b id="assistantName">Твой ИИ-ассистент</b><small><span class="live-dot"></span> Подключение настраивается</small></div>
+      <button class="icon-btn" id="assistantSettings" aria-label="Настроить ИИ">⚙</button>
+    </div>
+    <div class="chat-log" id="chatLog">
+      <div class="bubble assistant">Привет! Я могу объяснять код, предлагать исправления и помогать создавать файлы. Подключи своего ИИ в настройках.</div>
+    </div>
+    <div class="prompt-tools"><button id="attachCode">＋ Вставить код</button><span id="aiStatus">ИИ не подключён</span></div>
+    <form class="chat-form" id="chatForm">
+      <textarea id="prompt" rows="1" placeholder="Напиши задачу для ИИ…" aria-label="Сообщение ИИ"></textarea>
+      <button class="send-btn" type="submit" aria-label="Отправить">➤</button>
+    </form>
+  </section>
+</main>
+<nav class="bottom-nav">
+  <button class="nav-item selected" data-view="editor"><span>⌘</span>Редактор</button>
+  <button class="nav-item" data-view="assistant"><span>✦</span>ИИ-помощник</button>
+  <button class="nav-item" id="installBtn"><span>＋</span>Установить</button>
+</nav>
+
+<input type="file" id="fileInput" hidden>
+<dialog id="settingsDialog">
+  <div class="dialog-head"><div><small class="eyebrow">ПОДКЛЮЧЕНИЕ</small><h2>Твой ИИ</h2></div><button class="close-btn" data-close>✕</button></div>
+  <p class="hint">Поддерживается API с форматом OpenAI Chat Completions. Можно использовать совместимый сервис или собственный сервер.</p>
+  <label>Имя ассистента<input id="cfgName" placeholder="Например, virus"></label>
+  <label>API URL<input id="cfgUrl" placeholder="https://api.openai.com/v1/chat/completions" inputmode="url"></label>
+  <label>Модель<input id="cfgModel" placeholder="Например, gpt-4.1-mini"></label>
+  <label>API-ключ<input id="cfgKey" type="password" placeholder="Вставь свой ключ"></label>
+  <div class="notice">Важно: ключ хранится в браузере на этом устройстве. Не используй такой способ на общем телефоне. Для более безопасной работы подключи собственный сервер-прокси и не помещай секретный ключ в публичный GitHub-репозиторий.</div>
+  <div class="dialog-actions"><button class="secondary-btn" data-close>Отмена</button><button class="primary-btn" id="testSave">Сохранить настройки</button></div>
+</dialog>
+<dialog id="newFileDialog">
+  <div class="dialog-head"><h2>Новый файл</h2><button class="close-btn" data-close>✕</button></div>
+  <label>Название файла<input id="newFileName" value="Main.kt"></label>
+  <div class="dialog-actions"><button class="secondary-btn" data-close>Отмена</button><button class="primary-btn" id="createFile">Создать</button></div>
+</dialog>
+<script src="./app.js"></script>
+</body>
+</html>
