@@ -2,6 +2,8 @@
 #include <android/log.h>
 #include <string>
 #include <cstring>
+#include <cstdio>
+#include <algorithm>
 #include <vector>
 #include <mutex>
 #include <atomic>
@@ -121,7 +123,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
     llama_context_params ctx_params = llama_context_default_params();
     ctx_params.n_ctx = 2048;
-    ctx_params.n_batch = 2048;
+    ctx_params.n_batch = 256;
     LOGE("Creating inference context: n_ctx=%u n_batch=%u", ctx_params.n_ctx, ctx_params.n_batch);
     llama_context *ctx = llama_init_from_model(loaded_model, ctx_params);
     if (ctx == nullptr) {
@@ -156,16 +158,61 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         throw_java(env, "Генерация остановлена до обработки запроса.");
         return nullptr;
     }
-    set_status("Обработка входного текста моделью");
-    LOGE("Starting prompt decode");
-    llama_batch batch = llama_batch_get_one(tokens.data(), token_count);
-    if (llama_decode(ctx, batch) != 0) {
+    // Prefill the prompt in bounded chunks. A single batch containing the
+    // entire prompt can stall or exceed practical batch limits on mobile GPUs/CPUs.
+    constexpr int32_t PREFILL_CHUNK = 128;
+    llama_batch batch = llama_batch_init(PREFILL_CHUNK, 0, 1);
+    if (batch.token == nullptr || batch.pos == nullptr || batch.n_seq_id == nullptr ||
+        batch.seq_id == nullptr || batch.logits == nullptr) {
+        llama_batch_free(batch);
         llama_free(ctx);
-        throw_java(env, "Модель не смогла обработать входной текст.");
+        throw_java(env, "Не удалось выделить память для обработки запроса.");
         return nullptr;
     }
 
-    LOGE("Prompt decode completed");
+    bool prefill_failed = false;
+    bool prefill_cancelled = false;
+    for (int32_t offset = 0; offset < token_count; offset += PREFILL_CHUNK) {
+        if (cancel_requested.load()) {
+            prefill_cancelled = true;
+            break;
+        }
+        const int32_t count = std::min(PREFILL_CHUNK, token_count - offset);
+        batch.n_tokens = count;
+        for (int32_t i = 0; i < count; ++i) {
+            const int32_t token_index = offset + i;
+            batch.token[i] = tokens[static_cast<size_t>(token_index)];
+            batch.pos[i] = token_index;
+            batch.n_seq_id[i] = 1;
+            batch.seq_id[i][0] = 0;
+            batch.logits[i] = (token_index == token_count - 1) ? 1 : 0;
+        }
+
+        char progress[96];
+        std::snprintf(progress, sizeof(progress), "Обработка входа: %d/%d токенов",
+                      std::min(offset + count, token_count), token_count);
+        set_status(progress);
+        LOGE("Prompt prefill chunk: offset=%d count=%d total=%d", offset, count, token_count);
+        if (llama_decode(ctx, batch) != 0) {
+            prefill_failed = true;
+            break;
+        }
+    }
+    llama_batch_free(batch);
+
+    if (prefill_failed || prefill_cancelled) {
+        llama_free(ctx);
+        if (prefill_cancelled) {
+            set_status("Обработка входа остановлена");
+            throw_java(env, "Обработка запроса остановлена.");
+        } else {
+            set_status("Ошибка обработки входного текста");
+            throw_java(env, "Модель не смогла обработать входной текст.");
+        }
+        return nullptr;
+    }
+
+    LOGE("Prompt decode completed: token_count=%d", token_count);
     set_status("Вход обработан; запуск генерации");
     llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
     if (sampler == nullptr) {
