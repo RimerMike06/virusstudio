@@ -12,6 +12,7 @@ on:
     paths:
       - "virus-android/**"
       - ".github/workflows/virus-android-build.yml"
+      - "docs/architecture/HYBRID_MODE.md"
   workflow_dispatch:
 
 permissions:
