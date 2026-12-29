@@ -4,27 +4,71 @@
 #include <cstring>
 #include <vector>
 #include <mutex>
+#include <atomic>
 #include "llama.h"
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "VIRUS-LLAMA", __VA_ARGS__)
 
 static std::mutex engine_mutex;
+static llama_model *loaded_model = nullptr;
+static std::string loaded_model_path;
+static std::atomic<bool> cancel_requested(false);
 
 static void throw_java(JNIEnv *env, const char *message) {
     jclass exception_class = env->FindClass("java/lang/IllegalStateException");
-    if (exception_class != nullptr) {
-        env->ThrowNew(exception_class, message);
-    }
+    if (exception_class != nullptr) env->ThrowNew(exception_class, message);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeVersion(JNIEnv *env, jobject) {
     const char *version = llama_version();
-    if (version == nullptr) {
-        throw_java(env, "llama.cpp не вернул версию runtime.");
-        return nullptr;
+    return version == nullptr ? nullptr : env->NewStringUTF(version);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_ai_virus_mobile_model_LlamaCppEngine_nativeLoad(JNIEnv *env, jobject, jstring model_path) {
+    if (model_path == nullptr) {
+        throw_java(env, "Путь к GGUF-модели не задан.");
+        return JNI_FALSE;
     }
-    return env->NewStringUTF(version);
+    const char *path = env->GetStringUTFChars(model_path, nullptr);
+    if (path == nullptr) return JNI_FALSE;
+    std::lock_guard<std::mutex> lock(engine_mutex);
+    const std::string requested(path);
+    env->ReleaseStringUTFChars(model_path, path);
+    if (loaded_model != nullptr && loaded_model_path == requested) return JNI_TRUE;
+
+    if (loaded_model != nullptr) {
+        llama_model_free(loaded_model);
+        loaded_model = nullptr;
+        loaded_model_path.clear();
+    }
+    cancel_requested.store(false);
+    llama_model_params params = llama_model_default_params();
+    loaded_model = llama_model_load_from_file(requested.c_str(), params);
+    if (loaded_model == nullptr) {
+        LOGE("Failed to load model: %s", requested.c_str());
+        throw_java(env, "Не удалось загрузить GGUF-модель. Проверь файл и свободную память.");
+        return JNI_FALSE;
+    }
+    loaded_model_path = requested;
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_ai_virus_mobile_model_LlamaCppEngine_nativeCancel(JNIEnv *, jobject) {
+    cancel_requested.store(true);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_ai_virus_mobile_model_LlamaCppEngine_nativeUnload(JNIEnv *, jobject) {
+    cancel_requested.store(true);
+    std::lock_guard<std::mutex> lock(engine_mutex);
+    if (loaded_model != nullptr) {
+        llama_model_free(loaded_model);
+        loaded_model = nullptr;
+        loaded_model_path.clear();
+    }
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -35,83 +79,59 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         return nullptr;
     }
 
-    std::lock_guard<std::mutex> lock(engine_mutex);
     const char *path = env->GetStringUTFChars(model_path, nullptr);
     if (path == nullptr) return nullptr;
-
-    const char *input = env->GetStringUTFChars(prompt, nullptr);
-    if (input == nullptr) {
-        env->ReleaseStringUTFChars(model_path, path);
-        return nullptr;
-    }
-
-    std::string output;
-    llama_model_params model_params = llama_model_default_params();
-    llama_model *model = llama_model_load_from_file(path, model_params);
+    const std::string requested_path(path);
     env->ReleaseStringUTFChars(model_path, path);
 
-    if (model == nullptr) {
-        env->ReleaseStringUTFChars(prompt, input);
-        LOGE("Failed to load model");
-        throw_java(env, "Не удалось загрузить GGUF-модель. Проверь файл и свободную память.");
-        return nullptr;
-    }
-
-    llama_context_params ctx_params = llama_context_default_params();
-    ctx_params.n_ctx = 2048;
-    ctx_params.n_batch = 512;
-    llama_context *ctx = llama_init_from_model(model, ctx_params);
-    if (ctx == nullptr) {
-        llama_model_free(model);
-        env->ReleaseStringUTFChars(prompt, input);
-        LOGE("Failed to create context");
-        throw_java(env, "Не удалось создать контекст модели. Возможно, недостаточно оперативной памяти.");
-        return nullptr;
-    }
-
-    const llama_vocab *vocab = llama_model_get_vocab(model);
-    const size_t prompt_length = strlen(input);
-    if (prompt_length == 0) {
-        env->ReleaseStringUTFChars(prompt, input);
-        llama_free(ctx);
-        llama_model_free(model);
+    const char *input = env->GetStringUTFChars(prompt, nullptr);
+    if (input == nullptr) return nullptr;
+    const std::string prompt_text(input);
+    env->ReleaseStringUTFChars(prompt, input);
+    if (prompt_text.empty()) {
         throw_java(env, "Пустой запрос модели.");
         return nullptr;
     }
 
-    const int needed = -llama_tokenize(
-        vocab, input, static_cast<int>(prompt_length), nullptr, 0, true, true
-    );
+    std::lock_guard<std::mutex> lock(engine_mutex);
+    if (loaded_model == nullptr || loaded_model_path != requested_path) {
+        throw_java(env, "Модель не загружена или была заменена. Подключи её заново.");
+        return nullptr;
+    }
+    cancel_requested.store(false);
+
+    llama_context_params ctx_params = llama_context_default_params();
+    ctx_params.n_ctx = 2048;
+    ctx_params.n_batch = 512;
+    llama_context *ctx = llama_init_from_model(loaded_model, ctx_params);
+    if (ctx == nullptr) {
+        throw_java(env, "Не удалось создать контекст. Возможно, недостаточно оперативной памяти.");
+        return nullptr;
+    }
+
+    const llama_vocab *vocab = llama_model_get_vocab(loaded_model);
+    const int needed = -llama_tokenize(vocab, prompt_text.c_str(),
+        static_cast<int>(prompt_text.size()), nullptr, 0, true, true);
     if (needed <= 0) {
-        env->ReleaseStringUTFChars(prompt, input);
         llama_free(ctx);
-        llama_model_free(model);
-        throw_java(env, "Не удалось определить размер токенизированного запроса.");
+        throw_java(env, "Не удалось токенизировать запрос.");
         return nullptr;
     }
 
     std::vector<llama_token> tokens(static_cast<size_t>(needed));
-    const int token_count = llama_tokenize(
-        vocab, input, static_cast<int>(prompt_length),
-        tokens.data(), static_cast<int>(tokens.size()), true, true
-    );
-    env->ReleaseStringUTFChars(prompt, input);
-
+    const int token_count = llama_tokenize(vocab, prompt_text.c_str(),
+        static_cast<int>(prompt_text.size()), tokens.data(),
+        static_cast<int>(tokens.size()), true, true);
     if (token_count <= 0 || token_count > static_cast<int>(ctx_params.n_ctx)) {
         llama_free(ctx);
-        llama_model_free(model);
-        throw_java(env, token_count > 0
-            ? "Запрос превышает размер контекста модели."
-            : "Не удалось токенизировать запрос.");
+        throw_java(env, "Запрос превышает размер контекста или не может быть токенизирован.");
         return nullptr;
     }
-
     tokens.resize(static_cast<size_t>(token_count));
+
     llama_batch batch = llama_batch_get_one(tokens.data(), token_count);
     if (llama_decode(ctx, batch) != 0) {
         llama_free(ctx);
-        llama_model_free(model);
-        LOGE("Prompt decode failed");
         throw_java(env, "Модель не смогла обработать входной текст.");
         return nullptr;
     }
@@ -119,34 +139,36 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
     if (sampler == nullptr) {
         llama_free(ctx);
-        llama_model_free(model);
         throw_java(env, "Не удалось создать sampler модели.");
         return nullptr;
     }
     llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
 
+    std::string output;
     bool decode_failed = false;
+    bool cancelled = false;
     for (int i = 0; i < max_tokens; ++i) {
+        if (cancel_requested.load()) {
+            cancelled = true;
+            break;
+        }
         const llama_token token = llama_sampler_sample(sampler, ctx, -1);
         if (llama_vocab_is_eog(vocab, token)) break;
 
         char piece[512];
-        const int piece_size = llama_token_to_piece(
-            vocab, token, piece, static_cast<int>(sizeof(piece)), 0, true
-        );
+        const int piece_size = llama_token_to_piece(vocab, token, piece,
+            static_cast<int>(sizeof(piece)), 0, true);
         if (piece_size < 0) {
-            char *larger_piece = new char[static_cast<size_t>(-piece_size)];
-            const int actual_size = llama_token_to_piece(
-                vocab, token, larger_piece, -piece_size, 0, true
-            );
-            if (actual_size > 0) output.append(larger_piece, actual_size);
-            delete[] larger_piece;
+            std::vector<char> larger(static_cast<size_t>(-piece_size));
+            const int actual = llama_token_to_piece(vocab, token, larger.data(),
+                static_cast<int32_t>(larger.size()), 0, true);
+            if (actual > 0) output.append(larger.data(), static_cast<size_t>(actual));
         } else if (piece_size > 0) {
-            output.append(piece, piece_size);
+            output.append(piece, static_cast<size_t>(piece_size));
         }
 
         llama_sampler_accept(sampler, token);
-        llama_batch next = llama_batch_get_one(&token, 1);
+        llama_batch next = llama_batch_get_one(const_cast<llama_token *>(&token), 1);
         if (llama_decode(ctx, next) != 0) {
             decode_failed = true;
             break;
@@ -155,11 +177,12 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
     llama_sampler_free(sampler);
     llama_free(ctx);
-    llama_model_free(model);
-
     if (decode_failed) {
-        LOGE("Generation decode failed");
         throw_java(env, "Ошибка декодирования во время генерации.");
+        return nullptr;
+    }
+    if (cancelled) {
+        throw_java(env, "Генерация остановлена.");
         return nullptr;
     }
     return env->NewStringUTF(output.c_str());
