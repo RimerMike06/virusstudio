@@ -51,7 +51,9 @@ class LocalModelStore(context: Context) {
                 destination.outputStream().buffered().use { output -> input.copyTo(output) }
             } ?: error("Не удалось открыть выбранный файл.")
             require(destination.length() > 0L) { "Файл модели пуст." }
-            val digest = sha256(destination)\n            File(modelsDir, destination.name + ".sha256").writeText(digest)\n            return LocalModelInfo(destination, destination.length(), digest)
+            val digest = sha256(destination)
+            File(modelsDir, destination.name + ".sha256").writeText(digest)
+            return LocalModelInfo(destination, destination.length(), digest)
         } catch (error: Throwable) {
             destination.delete()
             throw error
@@ -62,7 +64,9 @@ class LocalModelStore(context: Context) {
         require(model.file.parentFile?.canonicalFile == modelsDir.canonicalFile) {
             "Недопустимый путь к файлу модели."
         }
-        val sidecar = File(modelsDir, model.file.name + ".sha256")\n        sidecar.delete()\n        return model.file.delete()
+        val sidecar = File(modelsDir, model.file.name + ".sha256")
+        sidecar.delete()
+        return model.file.delete()
     }
 
     private fun sha256(file: File): String {
