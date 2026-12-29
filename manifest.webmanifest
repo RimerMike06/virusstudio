@@ -1,14 +1,1 @@
-{
-  "name": "Virus Studio Mobile",
-  "short_name": "Virus Studio",
-  "description": "Упрощённая мобильная IDE с подключением собственного ИИ",
-  "start_url": "./",
-  "scope": "./",
-  "display": "standalone",
-  "background_color": "#090e1a",
-  "theme_color": "#0b1020",
-  "icons": [
-    {"src":"./icons/icon-192.png","sizes":"192x192","type":"image/png"},
-    {"src":"./icons/icon-512.png","sizes":"512x512","type":"image/png"}
-  ]
-}
+{"name":"Virus Studio Mobile","short_name":"Virus Studio","start_url":"./","scope":"./","display":"standalone","background_color":"#090f1d","theme_color":"#090f1d","description":"Mobile IDE with AI and GitHub cloud build","icons":[{"src":"./icons/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"./icons/icon-512.png","sizes":"512x512","type":"image/png"}]}

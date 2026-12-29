@@ -1,83 +1,61 @@
 <!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#0b1020">
-  <title>Virus Studio Mobile</title>
-  <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" href="./icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090f1d"><title>Virus Studio Mobile 0.2</title>
+<link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./styles.css">
+<link rel="icon" href="./icons/icon-192.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark.min.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/languages/kotlin.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/languages/java.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/languages/xml.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/languages/json.min.js"></script>
 </head>
 <body>
 <header class="topbar">
-  <button class="brand" id="homeBtn" aria-label="Главная"><span class="logo">V</span><span><b>VIRUS STUDIO</b><small>Mobile workspace</small></span></button>
-  <div class="top-actions">
-    <button class="icon-btn" id="openBtn" title="Открыть файл">↗</button>
-    <button class="icon-btn" id="saveBtn" title="Скачать файл">↓</button>
-    <button class="icon-btn accent" id="settingsBtn" title="Настройки ИИ">⚙</button>
-  </div>
+ <button class="brand" id="home"><span class="logo">V</span><span><b>VIRUS STUDIO</b><small>Mobile IDE <i>0.2</i></small></span></button>
+ <div class="top-actions"><button class="ib" id="openFile" title="Открыть файл">↗</button><button class="ib" id="downloadZip" title="Экспорт проекта">⇩</button><button class="ib cyan" id="settings" title="Настройки">⚙</button></div>
 </header>
+<div class="projectbar"><div><small>ПРОЕКТ</small><b id="projectName">Мой проект</b></div><div class="project-actions"><button id="githubOpen" class="soft">GitHub</button><button id="newAndroid" class="primary small">＋ Android-проект</button></div></div>
 <main>
-  <section class="workspace">
-    <div class="section-head">
-      <div><small class="eyebrow">МОЙ ПРОЕКТ</small><h1 id="projectTitle">Новый проект</h1></div>
-      <button class="pill-btn" id="newFileBtn">＋ Файл</button>
-    </div>
-    <div class="file-strip" id="fileStrip" aria-label="Файлы проекта"></div>
-    <div class="editor-card">
-      <div class="editor-head"><span class="live-dot"></span><span id="activeFile">main.kt</span><span class="editor-lang" id="fileLang">KOTLIN</span></div>
-      <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Редактор кода"></textarea>
-      <div class="editor-foot"><span id="lineInfo">Строка 1</span><span id="saveState">Изменения сохранены локально</span></div>
-    </div>
-    <div class="quick-actions">
-      <button class="action-card" id="aiExplain"><span class="action-icon">✦</span><span><b>Объяснить код</b><small>Спросить ИИ</small></span></button>
-      <button class="action-card" id="aiFix"><span class="action-icon">⌁</span><span><b>Найти ошибку</b><small>Проверить код</small></span></button>
-    </div>
-    <div class="console-card">
-      <div class="console-head"><span>● КОНСОЛЬ</span><button id="clearConsole">Очистить</button></div>
-      <div id="consoleOutput">Virus Studio готова. Выбери файл и начни писать код.</div>
-    </div>
-  </section>
-
-  <section class="assistant-panel" id="assistantPanel">
-    <div class="assistant-head">
-      <div class="assistant-avatar">✦</div>
-      <div class="assistant-name"><b id="assistantName">Твой ИИ-ассистент</b><small><span class="live-dot"></span> Подключение настраивается</small></div>
-      <button class="icon-btn" id="assistantSettings" aria-label="Настроить ИИ">⚙</button>
-    </div>
-    <div class="chat-log" id="chatLog">
-      <div class="bubble assistant">Привет! Я могу объяснять код, предлагать исправления и помогать создавать файлы. Подключи своего ИИ в настройках.</div>
-    </div>
-    <div class="prompt-tools"><button id="attachCode">＋ Вставить код</button><span id="aiStatus">ИИ не подключён</span></div>
-    <form class="chat-form" id="chatForm">
-      <textarea id="prompt" rows="1" placeholder="Напиши задачу для ИИ…" aria-label="Сообщение ИИ"></textarea>
-      <button class="send-btn" type="submit" aria-label="Отправить">➤</button>
-    </form>
-  </section>
+ <section class="editor-section panel">
+  <div class="section-title"><div><span class="eyebrow">РЕДАКТОР</span><h1 id="fileTitle">MainActivity.kt</h1></div><div class="title-actions"><button id="newFile" class="soft">＋ Файл</button><button id="saveFile" class="soft">Скачать</button></div></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="codebox"><div class="gutter" id="gutter">1</div><div class="code-area"><pre id="highlight" aria-hidden="true"><code id="highlightCode"></code></pre><textarea id="code" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Исходный код"></textarea></div></div>
+  <div class="editor-status"><span id="language">KOTLIN</span><span id="cursor">Строка 1 · Столбец 1</span><span id="dirty">Сохранено</span></div>
+  <div class="tool-row"><button id="voice" class="tool">🎙 Голос</button><button id="explain" class="tool">✦ Объяснить</button><button id="fix" class="tool">⌁ Исправить</button><button id="write" class="tool">✎ Написать код</button></div>
+ </section>
+ <section class="side-section">
+  <div class="panel assistant">
+   <div class="panel-head"><div class="ai-orb">✦</div><div class="grow"><b id="aiName">Мой ИИ-ассистент</b><small id="aiStatus">Не подключён</small></div><button class="ib" id="aiSettings">⚙</button></div>
+   <div class="chat" id="chat"><div class="msg bot">Привет! Я помогу написать, объяснить и исправить код. Подключи свой ИИ в настройках.</div></div>
+   <div class="chat-compose"><textarea id="prompt" rows="1" placeholder="Напиши задачу…"></textarea><button id="send" class="send">➤</button></div>
+  </div>
+  <div class="panel explorer">
+   <div class="panel-head"><b>📁 Файлы проекта</b><button class="text-btn" id="refreshFiles">Обновить</button></div>
+   <div id="fileList" class="file-list"></div>
+  </div>
+  <div class="panel terminal">
+   <div class="panel-head"><b>⌁ Терминал</b><button class="text-btn" id="clearTerminal">Очистить</button></div>
+   <div id="terminalOut" class="terminal-out">Virus Studio terminal · безопасный режим<br>Введи <b>help</b> для списка команд.</div>
+   <form id="terminalForm"><span>›</span><input id="terminalInput" autocomplete="off" autocapitalize="off" placeholder="help, ls, cat, git status"><button>Выполнить</button></form>
+  </div>
+ </section>
 </main>
-<nav class="bottom-nav">
-  <button class="nav-item selected" data-view="editor"><span>⌘</span>Редактор</button>
-  <button class="nav-item" data-view="assistant"><span>✦</span>ИИ-помощник</button>
-  <button class="nav-item" id="installBtn"><span>＋</span>Установить</button>
-</nav>
-
-<input type="file" id="fileInput" hidden>
-<dialog id="settingsDialog">
-  <div class="dialog-head"><div><small class="eyebrow">ПОДКЛЮЧЕНИЕ</small><h2>Твой ИИ</h2></div><button class="close-btn" data-close>✕</button></div>
-  <p class="hint">Поддерживается API с форматом OpenAI Chat Completions. Можно использовать совместимый сервис или собственный сервер.</p>
-  <label>Имя ассистента<input id="cfgName" placeholder="Например, virus"></label>
-  <label>API URL<input id="cfgUrl" placeholder="https://api.openai.com/v1/chat/completions" inputmode="url"></label>
-  <label>Модель<input id="cfgModel" placeholder="Например, gpt-4.1-mini"></label>
-  <label>API-ключ<input id="cfgKey" type="password" placeholder="Вставь свой ключ"></label>
-  <div class="notice">Важно: ключ хранится в браузере на этом устройстве. Не используй такой способ на общем телефоне. Для более безопасной работы подключи собственный сервер-прокси и не помещай секретный ключ в публичный GitHub-репозиторий.</div>
-  <div class="dialog-actions"><button class="secondary-btn" data-close>Отмена</button><button class="primary-btn" id="testSave">Сохранить настройки</button></div>
+<nav class="bottom"><button class="active" data-target="editor-section"><span>⌘</span>Код</button><button data-target="assistant"><span>✦</span>ИИ</button><button data-target="explorer"><span>▤</span>Файлы</button><button data-target="terminal"><span>›_</span>Терминал</button></nav>
+<input id="filePicker" type="file" hidden>
+<dialog id="settingsDialog"><div class="dialog-head"><div><small class="eyebrow">ПЕРСОНАЛИЗАЦИЯ</small><h2>Настройки</h2></div><button class="ib" data-close>✕</button></div>
+ <h3>Свой ИИ · OpenAI-compatible API</h3>
+ <label>Имя ассистента<input id="aiCfgName" placeholder="virus"></label><label>API URL<input id="aiUrl" placeholder="https://your-server/v1/chat/completions"></label><label>Модель<input id="aiModel" placeholder="название модели"></label><label>API-ключ<input id="aiKey" type="password" placeholder="Твой API key"></label>
+ <div class="warning">Для безопасности предпочтителен собственный HTTPS proxy. Ключ в этой версии хранится только в памяти вкладки и не записывается в GitHub, но доступен JavaScript-коду страницы. Не используй ключ на недоверенном устройстве.</div>
+ <h3>GitHub · репозиторий</h3>
+ <label>Personal access token<input id="ghToken" type="password" placeholder="github_pat_…" autocomplete="off"></label><label>Владелец / пользователь<input id="ghOwner" placeholder="username"></label><label>Репозиторий<input id="ghRepo" placeholder="virus-studio-project"></label><label>Ветка<input id="ghBranch" value="main"></label>
+ <div class="warning">Токен хранится только в памяти вкладки. Для Contents API нужен доступ к выбранному репозиторию (Contents: Read and write). Для Actions также нужен Workflow: Read and write. Не вставляй токен в публичные сообщения.</div>
+ <div class="dialog-actions"><button class="secondary" data-close>Закрыть</button><button class="primary" id="saveSettings">Применить</button></div>
 </dialog>
-<dialog id="newFileDialog">
-  <div class="dialog-head"><h2>Новый файл</h2><button class="close-btn" data-close>✕</button></div>
-  <label>Название файла<input id="newFileName" value="Main.kt"></label>
-  <div class="dialog-actions"><button class="secondary-btn" data-close>Отмена</button><button class="primary-btn" id="createFile">Создать</button></div>
-</dialog>
+<dialog id="fileDialog"><div class="dialog-head"><h2>Создать файл</h2><button class="ib" data-close>✕</button></div><label>Имя файла<input id="fileNameInput" value="NewFile.kt"></label><div class="dialog-actions"><button class="secondary" data-close>Отмена</button><button class="primary" id="createFile">Создать</button></div></dialog>
+<dialog id="projectDialog"><div class="dialog-head"><h2>Новый Android-проект</h2><button class="ib" data-close>✕</button></div><label>Название проекта<input id="androidName" value="MyAndroidApp"></label><label>Package ID<input id="packageId" value="com.example.myapp"></label><label>Язык<select id="androidLang"><option value="kotlin">Kotlin</option><option value="java">Java</option></select></label><p class="muted">Создаст минимальный Android-проект с Gradle-конфигурацией, Activity и GitHub Actions для облачной сборки APK.</p><div class="dialog-actions"><button class="secondary" data-close>Отмена</button><button class="primary" id="createAndroid">Создать проект</button></div></dialog>
+<dialog id="githubDialog"><div class="dialog-head"><h2>GitHub</h2><button class="ib" data-close>✕</button></div><p class="muted">Синхронизируй файлы в настроенный репозиторий или запусти облачную сборку.</p><div class="gh-info" id="ghInfo">Репозиторий не настроен.</div><div class="dialog-actions stack"><button class="primary" id="pushGit">↑ Отправить проект в GitHub</button><button class="primary" id="buildCloud">⚙ Запустить сборку APK</button><button class="secondary" id="openRepo">Открыть репозиторий</button></div></dialog>
 <script src="./app.js"></script>
-</body>
-</html>
+</body></html>

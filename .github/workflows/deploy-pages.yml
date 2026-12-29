@@ -1,4 +1,4 @@
-name: Deploy Virus Studio to GitHub Pages
+name: Deploy Virus Studio Mobile
 on:
   push:
     branches: [main]
