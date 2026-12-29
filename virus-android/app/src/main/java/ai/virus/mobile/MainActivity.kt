@@ -166,6 +166,7 @@ class MainActivity : ComponentActivity() {
                                             val answer = core.send(message)
                                             chat = core.history(100)
                                             chatStatus = if (core.hasModel()) "Локальная модель ответила." else answer
+                                            if (core.hasModel()) voice.speak(answer)
                                             draft = ""
                                         } catch (error: Exception) {
                                             chatStatus = "Ошибка ответа модели: ${error.message ?: "неизвестная ошибка"}"
