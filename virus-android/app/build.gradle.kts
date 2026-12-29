@@ -8,6 +8,7 @@ plugins {
 android {
     namespace = "ai.virus.mobile"
     compileSdk = 35
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         ndk { abiFilters += listOf("arm64-v8a") }
