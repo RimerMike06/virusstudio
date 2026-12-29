@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <android/log.h>
 #include <string>
+#include <cstring>
 #include <vector>
 #include <mutex>
 #include "llama.h"
