@@ -93,6 +93,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         return nullptr;
     }
 
+    LOGE("Generation requested: prompt_chars=%zu max_tokens=%d", prompt_text.size(), max_tokens);
     std::lock_guard<std::mutex> lock(engine_mutex);
     if (loaded_model == nullptr || loaded_model_path != requested_path) {
         throw_java(env, "Модель не загружена или была заменена. Подключи её заново.");
@@ -102,7 +103,8 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
     llama_context_params ctx_params = llama_context_default_params();
     ctx_params.n_ctx = 2048;
-    ctx_params.n_batch = 512;
+    ctx_params.n_batch = 2048;
+    LOGE("Creating inference context: n_ctx=%u n_batch=%u", ctx_params.n_ctx, ctx_params.n_batch);
     llama_context *ctx = llama_init_from_model(loaded_model, ctx_params);
     if (ctx == nullptr) {
         throw_java(env, "Не удалось создать контекст. Возможно, недостаточно оперативной памяти.");
@@ -128,7 +130,14 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         return nullptr;
     }
     tokens.resize(static_cast<size_t>(token_count));
+    LOGE("Prompt tokenized: token_count=%d", token_count);
 
+    if (cancel_requested.load()) {
+        llama_free(ctx);
+        throw_java(env, "Генерация остановлена до обработки запроса.");
+        return nullptr;
+    }
+    LOGE("Starting prompt decode");
     llama_batch batch = llama_batch_get_one(tokens.data(), token_count);
     if (llama_decode(ctx, batch) != 0) {
         llama_free(ctx);
@@ -136,6 +145,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         return nullptr;
     }
 
+    LOGE("Prompt decode completed");
     llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
     if (sampler == nullptr) {
         llama_free(ctx);
@@ -145,6 +155,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
 
     std::string output;
+    bool first_token_logged = false;
     bool decode_failed = false;
     bool cancelled = false;
     for (int i = 0; i < max_tokens; ++i) {
@@ -153,6 +164,10 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
             break;
         }
         const llama_token token = llama_sampler_sample(sampler, ctx, -1);
+        if (!first_token_logged) {
+            LOGE("First token sampled");
+            first_token_logged = true;
+        }
         if (llama_vocab_is_eog(vocab, token)) break;
 
         char piece[512];
@@ -175,6 +190,8 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         }
     }
 
+    LOGE("Generation loop finished: output_bytes=%zu cancelled=%d decode_failed=%d",
+         output.size(), cancelled ? 1 : 0, decode_failed ? 1 : 0);
     llama_sampler_free(sampler);
     llama_free(ctx);
     if (decode_failed) {
@@ -183,6 +200,10 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     }
     if (cancelled) {
         throw_java(env, "Генерация остановлена.");
+        return nullptr;
+    }
+    if (output.empty()) {
+        throw_java(env, "Модель не выдала текст. Проверь шаблон диалога и параметры генерации.");
         return nullptr;
     }
     return env->NewStringUTF(output.c_str());
