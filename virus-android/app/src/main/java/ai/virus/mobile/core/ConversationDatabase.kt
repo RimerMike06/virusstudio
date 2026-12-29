@@ -26,6 +26,9 @@ interface ConversationMessageDao {
     @Query("SELECT * FROM conversation_messages ORDER BY createdAtEpochMillis DESC LIMIT :limit")
     suspend fun latest(limit: Int): List<StoredMessage>
 
+    @Query("SELECT COUNT(*) FROM conversation_messages")
+    suspend fun count(): Int
+
     @Query("DELETE FROM conversation_messages")
     suspend fun deleteAll()
 }
