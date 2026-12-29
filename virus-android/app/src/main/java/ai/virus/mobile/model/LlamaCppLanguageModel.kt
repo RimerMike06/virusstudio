@@ -60,7 +60,7 @@ class LlamaCppLanguageModel(
             if (selected.size < request.messages.size) {
                 appendLine("[Earlier conversation omitted to fit the context.]")
             }
-            selected.forEach(::append)
+            selected.forEach { append(it) }
             append("Assistant:")
         }
     }
