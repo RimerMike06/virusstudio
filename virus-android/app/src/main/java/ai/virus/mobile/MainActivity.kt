@@ -1,6 +1,8 @@
 package ai.virus.mobile
 
 import android.os.Bundle
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.widget.Toast
 import ai.virus.mobile.core.ConversationMessage
 import ai.virus.mobile.core.RoomConversationMemory
@@ -10,6 +12,7 @@ import ai.virus.mobile.model.LlamaCppEngine
 import ai.virus.mobile.model.LlamaCppLanguageModel
 import ai.virus.mobile.model.LocalModelInfo
 import ai.virus.mobile.model.LocalModelStore
+import ai.virus.mobile.model.InferenceJournal
 import ai.virus.mobile.thermal.ThermalGuard
 import ai.virus.mobile.voice.VirusVoice
 import ai.virus.mobile.voice.VoiceGender
@@ -52,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var core: VirusCore
     private lateinit var modelStore: LocalModelStore
     private lateinit var thermalGuard: ThermalGuard
+    private lateinit var inferenceJournal: InferenceJournal
     @Volatile private var activeLanguageModel: LlamaCppLanguageModel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,6 +63,7 @@ class MainActivity : ComponentActivity() {
         memory = RoomConversationMemory(applicationContext)
         core = VirusCore(personality = VirusPersonality.default(), memory = memory)
         modelStore = LocalModelStore(applicationContext)
+        inferenceJournal = InferenceJournal(applicationContext)
         thermalGuard = ThermalGuard(applicationContext) { reason ->
             runOnUiThread {
                 Toast.makeText(this, "VIRUS: защита от перегрева. $reason", Toast.LENGTH_LONG).show()
@@ -80,6 +85,7 @@ class MainActivity : ComponentActivity() {
             var importing by remember { mutableStateOf(false) }
             var chatStatus by remember { mutableStateOf("Чат готов. Выбери локальную модель для ответов ИИ.") }
             var inferenceStatus by remember { mutableStateOf("Ожидание запроса") }
+            var journalStatus by remember { mutableStateOf("Записи производительности хранятся на устройстве.") }
             val listState = rememberLazyListState()
             val voice = remember {
                 VirusVoice(applicationContext) { ready -> voiceReady = ready }
@@ -146,6 +152,23 @@ class MainActivity : ComponentActivity() {
                         Text("Локальное ядро VIRUS AI", style = MaterialTheme.typography.titleMedium)
                         Text(chatStatus, style = MaterialTheme.typography.bodySmall)
                         Text("ДИАГНОСТИКА: $inferenceStatus", style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                val report = inferenceJournal.read()
+                                if (report.isBlank()) {
+                                    journalStatus = "Пока нет записей производительности."
+                                } else {
+                                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("VIRUS inference journal", report))
+                                    journalStatus = "Дневник скопирован. Можно вставить его в сообщение."
+                                }
+                            }) { Text("Скопировать дневник") }
+                            TextButton(onClick = {
+                                inferenceJournal.clear()
+                                journalStatus = "Дневник очищен."
+                            }) { Text("Очистить") }
+                        }
+                        Text(journalStatus, style = MaterialTheme.typography.bodySmall)
 
                         LazyColumn(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -191,10 +214,18 @@ class MainActivity : ComponentActivity() {
                                                 val answer = core.send(message)
                                                 chat = core.history(100)
                                                 chatStatus = if (core.hasModel()) "Локальная модель ответила." else answer
-                                                if (core.hasModel()) voice.speak(answer)
+                                                if (core.hasModel()) {
+                                                    val finalDiagnostic = activeLanguageModel?.diagnosticStatus() ?: "Диагностика недоступна"
+                                                    inferenceJournal.append(importedModel?.displayName ?: "Локальная модель", "SUCCESS", finalDiagnostic)
+                                                    journalStatus = "Результат генерации добавлен в дневник."
+                                                    voice.speak(answer)
+                                                }
                                                 draft = ""
                                             } catch (error: Exception) {
                                                 chatStatus = "Генерация завершилась: ${error.message ?: "ошибка"}"
+                                                val finalDiagnostic = activeLanguageModel?.diagnosticStatus() ?: "Диагностика недоступна"
+                                                inferenceJournal.append(importedModel?.displayName ?: "Локальная модель", "ERROR: ${error.message ?: "unknown"}", finalDiagnostic)
+                                                journalStatus = "Ошибка также записана в дневник."
                                                 chat = core.history(100)
                                             } finally {
                                                 sending = false
