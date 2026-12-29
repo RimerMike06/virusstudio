@@ -123,7 +123,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
     llama_context_params ctx_params = llama_context_default_params();
     ctx_params.n_ctx = 2048;
-    ctx_params.n_batch = 256;
+    ctx_params.n_batch = 64;
     LOGE("Creating inference context: n_ctx=%u n_batch=%u", ctx_params.n_ctx, ctx_params.n_batch);
     llama_context *ctx = llama_init_from_model(loaded_model, ctx_params);
     if (ctx == nullptr) {
@@ -160,7 +160,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     }
     // Prefill the prompt in bounded chunks. A single batch containing the
     // entire prompt can stall or exceed practical batch limits on mobile GPUs/CPUs.
-    constexpr int32_t PREFILL_CHUNK = 128;
+    constexpr int32_t PREFILL_CHUNK = 32;
     llama_batch batch = llama_batch_init(PREFILL_CHUNK, 0, 1);
     if (batch.token == nullptr || batch.pos == nullptr || batch.n_seq_id == nullptr ||
         batch.seq_id == nullptr || batch.logits == nullptr) {
@@ -172,6 +172,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
     bool prefill_failed = false;
     bool prefill_cancelled = false;
+    const int32_t prefill_chunks = (token_count + PREFILL_CHUNK - 1) / PREFILL_CHUNK;
     for (int32_t offset = 0; offset < token_count; offset += PREFILL_CHUNK) {
         if (cancel_requested.load()) {
             prefill_cancelled = true;
@@ -188,15 +189,28 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
             batch.logits[i] = (token_index == token_count - 1) ? 1 : 0;
         }
 
-        char progress[96];
-        std::snprintf(progress, sizeof(progress), "Обработка входа: %d/%d токенов",
-                      std::min(offset + count, token_count), token_count);
+        const int32_t chunk_number = offset / PREFILL_CHUNK + 1;
+        char progress[128];
+        std::snprintf(progress, sizeof(progress),
+                      "Обработка блока %d/%d: токены %d-%d из %d",
+                      chunk_number, prefill_chunks, offset + 1, offset + count, token_count);
         set_status(progress);
-        LOGE("Prompt prefill chunk: offset=%d count=%d total=%d", offset, count, token_count);
-        if (llama_decode(ctx, batch) != 0) {
+        LOGE("Prompt prefill begin: chunk=%d/%d offset=%d count=%d total=%d",
+             chunk_number, prefill_chunks, offset, count, token_count);
+        const int decode_result = llama_decode(ctx, batch);
+        if (decode_result != 0) {
+            LOGE("Prompt prefill failed: chunk=%d/%d result=%d",
+                 chunk_number, prefill_chunks, decode_result);
             prefill_failed = true;
             break;
         }
+        char completed[128];
+        std::snprintf(completed, sizeof(completed),
+                      "Блок %d/%d обработан: %d/%d токенов",
+                      chunk_number, prefill_chunks, offset + count, token_count);
+        set_status(completed);
+        LOGE("Prompt prefill complete: chunk=%d/%d processed=%d/%d",
+             chunk_number, prefill_chunks, offset + count, token_count);
     }
     llama_batch_free(batch);
 
