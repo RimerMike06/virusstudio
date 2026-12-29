@@ -14,7 +14,9 @@ android {
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { cppFlags += listOf("-std=c++17") } }
         applicationId = "ai.virus.mobile"
-        minSdk = 26
+        // Vulkan 1.1 entry points used by the ggml Vulkan backend are available
+        // from Android 10 (API 29). Keep the native library's minimum aligned.
+        minSdk = 29
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0-core"
