@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -155,14 +154,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("Сообщение VIRUS") },
                             enabled = !sending,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = {
-                                if (draft.isNotBlank() && !sending) sendMessage(draft) { updated, status ->
-                                    chat = updated
-                                    chatStatus = status
-                                    draft = ""
-                                }
-                            })
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default)
                         )
                         Button(
                             onClick = {
