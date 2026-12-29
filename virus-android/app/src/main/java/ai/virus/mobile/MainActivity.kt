@@ -141,14 +141,19 @@ class MainActivity : ComponentActivity() {
                             VoiceGender.values().forEach { gender ->
                                 TextButton(onClick = {
                                     selectedGender = gender
-                                    voice.gender = gender
+                                    val available = voice.selectGender(gender)
+                                    voiceSelectionStatus = if (available) {
+                                        "Выбран голос: ${voice.selectedVoice()}"
+                                    } else {
+                                        "В Android TTS не найден отдельный русский голос для варианта «${gender.title}». Установи дополнительный голос в настройках синтеза речи Android."
+                                    }
                                 }) { Text(gender.title) }
                             }
                         }
                         Button(
                             onClick = {
                                 voice.style = selectedStyle
-                                voice.gender = selectedGender
+                                voice.selectGender(selectedGender)
                                 voice.speak("Система VIRUS активна. Я готов к работе.")
                             },
                             enabled = voiceReady,
