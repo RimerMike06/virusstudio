@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -21,6 +22,9 @@ import androidx.lifecycle.lifecycleScope
 import ai.virus.mobile.core.RoomConversationMemory
 import ai.virus.mobile.core.VirusCore
 import ai.virus.mobile.core.VirusPersonality
+import ai.virus.mobile.voice.VirusVoice
+import ai.virus.mobile.voice.VoiceGender
+import ai.virus.mobile.voice.VoiceStyle
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -35,6 +39,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             var messageCount by remember { mutableIntStateOf(0) }
             var showClearDialog by remember { mutableStateOf(false) }
+            var voiceReady by remember { mutableStateOf(false) }
+            var selectedStyle by remember { mutableStateOf(VoiceStyle.CYBERPUNK) }
+            var selectedGender by remember { mutableStateOf(VoiceGender.FEMALE) }
+            val voice = remember {
+                VirusVoice(applicationContext) { ready -> voiceReady = ready }
+            }
+
+            DisposableEffect(voice) {
+                onDispose { voice.shutdown() }
+            }
 
             LaunchedEffect(Unit) {
                 messageCount = memory.count()
@@ -63,6 +77,47 @@ class MainActivity : ComponentActivity() {
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 8.dp)
                         )
+
+                        Text(
+                            text = "ГОЛОС VIRUS",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(top = 24.dp)
+                        )
+                        Text("Стиль: ${selectedStyle.title}")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            VoiceStyle.values().forEach { style ->
+                                TextButton(onClick = {
+                                    selectedStyle = style
+                                    voice.style = style
+                                }) { Text(style.title) }
+                            }
+                        }
+                        Text("Тембр: ${selectedGender.title}")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            VoiceGender.values().forEach { gender ->
+                                TextButton(onClick = {
+                                    selectedGender = gender
+                                    voice.gender = gender
+                                }) { Text(gender.title) }
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                voice.style = selectedStyle
+                                voice.gender = selectedGender
+                                voice.speak("Система VIRUS активна. Я готов к работе.")
+                            },
+                            enabled = voiceReady,
+                            modifier = Modifier.padding(top = 8.dp)
+                        ) {
+                            Text(if (voiceReady) "Прослушать голос" else "Загрузка голосового движка…")
+                        }
+                        Text(
+                            text = "Доступные голоса зависят от движка озвучивания Android. Стиль меняет высоту и скорость речи.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+
                         Button(
                             onClick = { showClearDialog = true },
                             modifier = Modifier.padding(top = 24.dp)
