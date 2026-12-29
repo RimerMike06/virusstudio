@@ -168,28 +168,33 @@ class MainActivity : ComponentActivity() {
                         )
                         Button(
                             onClick = {
-                                val message = draft
-                                if (message.isNotBlank() && !sending) {
-                                    sending = true
-                                    lifecycleScope.launch {
-                                        try {
-                                            val answer = core.send(message)
-                                            chat = core.history(100)
-                                            chatStatus = if (core.hasModel()) "Локальная модель ответила." else answer
-                                            if (core.hasModel()) voice.speak(answer)
-                                            draft = ""
-                                        } catch (error: Exception) {
-                                            chatStatus = "Ошибка ответа модели: ${error.message ?: "неизвестная ошибка"}"
-                                            chat = core.history(100)
-                                        } finally {
-                                            sending = false
+                                if (sending) {
+                                    activeLanguageModel?.cancel()
+                                    chatStatus = "Останавливаю генерацию…"
+                                } else {
+                                    val message = draft
+                                    if (message.isNotBlank()) {
+                                        sending = true
+                                        lifecycleScope.launch {
+                                            try {
+                                                val answer = core.send(message)
+                                                chat = core.history(100)
+                                                chatStatus = if (core.hasModel()) "Локальная модель ответила." else answer
+                                                if (core.hasModel()) voice.speak(answer)
+                                                draft = ""
+                                            } catch (error: Exception) {
+                                                chatStatus = "Генерация завершилась: ${error.message ?: "ошибка"}"
+                                                chat = core.history(100)
+                                            } finally {
+                                                sending = false
+                                            }
                                         }
                                     }
                                 }
                             },
-                            enabled = draft.isNotBlank() && !sending,
+                            enabled = sending || draft.isNotBlank(),
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text(if (sending) "VIRUS думает…" else "Отправить") }
+                        ) { Text(if (sending) "Остановить генерацию" else "Отправить") }
 
                         Text("МОДЕЛЬ", style = MaterialTheme.typography.titleMedium)
                         Text(modelStatus, style = MaterialTheme.typography.bodySmall)
