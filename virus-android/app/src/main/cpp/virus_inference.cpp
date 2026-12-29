@@ -59,7 +59,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
             llama_sampler * sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
             llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
             for (int i = 0; i < max_tokens; ++i) {
-                const llama_token token = llama_sampler_sample(sampler, ctx, -1);
+                llama_token token = llama_sampler_sample(sampler, ctx, -1);
                 if (llama_vocab_is_eog(vocab, token)) break;
                 char piece[256];
                 const int n = llama_token_to_piece(vocab, token, piece, sizeof(piece), 0, true);
