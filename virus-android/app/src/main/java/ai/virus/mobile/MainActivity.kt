@@ -104,6 +104,15 @@ class MainActivity : ComponentActivity() {
                 onDispose { voice.shutdown() }
             }
 
+            LaunchedEffect(voiceReady) {
+                if (voiceReady) {
+                    val available = voice.selectGender(selectedGender)
+                    voiceSelectionStatus = if (available)
+                        "Выбран голос: ${voice.selectedVoice()}"
+                    else "Установленный TTS не предоставляет отдельный русский голос выбранного тембра."
+                }
+            }
+
             LaunchedEffect(Unit) {
                 chat = core.history(100)
                 importedModel = withContext(Dispatchers.IO) { modelStore.list().lastOrNull() }
@@ -206,11 +215,13 @@ class MainActivity : ComponentActivity() {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             VoiceGender.values().forEach { gender ->
                                 TextButton(onClick = {
-                                    selectedGender = gender
                                     val available = voice.selectGender(gender)
-                                    voiceSelectionStatus = if (available)
-                                        "Выбран голос: ${voice.selectedVoice()}"
-                                    else "Отдельный русский голос не найден в установленном Android TTS."
+                                    if (available) {
+                                        selectedGender = gender
+                                        voiceSelectionStatus = "Выбран голос: ${voice.selectedVoice()}"
+                                    } else {
+                                        voiceSelectionStatus = "Установленный TTS не предоставляет отдельный русский голос этого тембра."
+                                    }
                                 }) { Text(gender.title) }
                             }
                         }
