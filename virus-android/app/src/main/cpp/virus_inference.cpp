@@ -62,11 +62,10 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeLoad(JNIEnv *env, jobject, jstri
     }
     cancel_requested.store(false);
     llama_model_params params = llama_model_default_params();
-    // Request offload of all supported transformer layers to the available GPU backend.
-    params.n_gpu_layers = 99;
+    // Stabilization mode: keep inference on CPU until Adreno/Vulkan is validated on-device.
+    params.n_gpu_layers = 0;
     LOGE("llama.cpp system: %s", llama_print_system_info());
-    LOGE("GPU offload supported: %s; requested GPU layers: %d",
-         llama_supports_gpu_offload() ? "yes" : "no", params.n_gpu_layers);
+    LOGE("CPU-only inference enabled; GPU layers: %d", params.n_gpu_layers);
     loaded_model = llama_model_load_from_file(requested.c_str(), params);
     if (loaded_model == nullptr) {
         LOGE("Failed to load model: %s", requested.c_str());
@@ -129,9 +128,9 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
     llama_context_params ctx_params = llama_context_default_params();
     ctx_params.n_ctx = 2048;
-    ctx_params.n_batch = 64;
-    ctx_params.n_threads = 6;
-    ctx_params.n_threads_batch = 6;
+    ctx_params.n_batch = 32;
+    ctx_params.n_threads = 3;
+    ctx_params.n_threads_batch = 3;
     LOGE("Creating inference context: n_ctx=%u n_batch=%u n_threads=%d n_threads_batch=%d",
          ctx_params.n_ctx, ctx_params.n_batch, ctx_params.n_threads, ctx_params.n_threads_batch);
     llama_context *ctx = llama_init_from_model(loaded_model, ctx_params);
@@ -173,7 +172,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
     // Prefill the prompt in bounded chunks. A single batch containing the
     // entire prompt can stall or exceed practical batch limits on mobile GPUs/CPUs.
-    constexpr int32_t PREFILL_CHUNK = 32;
+    constexpr int32_t PREFILL_CHUNK = 16;
     llama_batch batch = llama_batch_init(PREFILL_CHUNK, 0, 1);
     if (batch.token == nullptr || batch.pos == nullptr || batch.n_seq_id == nullptr ||
         batch.seq_id == nullptr || batch.logits == nullptr) {
