@@ -7,6 +7,7 @@
 #include <vector>
 #include <mutex>
 #include <atomic>
+#include <chrono>
 #include <string>
 #include "llama.h"
 
@@ -158,6 +159,10 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         throw_java(env, "Генерация остановлена до обработки запроса.");
         return nullptr;
     }
+    using SteadyClock = std::chrono::steady_clock;
+    const auto inference_started = SteadyClock::now();
+    const auto prefill_started = inference_started;
+
     // Prefill the prompt in bounded chunks. A single batch containing the
     // entire prompt can stall or exceed practical batch limits on mobile GPUs/CPUs.
     constexpr int32_t PREFILL_CHUNK = 32;
@@ -204,10 +209,13 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
             prefill_failed = true;
             break;
         }
-        char completed[128];
+        const double prefill_seconds = std::chrono::duration<double>(SteadyClock::now() - prefill_started).count();
+        const double prefill_rate = prefill_seconds > 0.0 ? (offset + count) / prefill_seconds : 0.0;
+        char completed[192];
         std::snprintf(completed, sizeof(completed),
-                      "Блок %d/%d обработан: %d/%d токенов",
-                      chunk_number, prefill_chunks, offset + count, token_count);
+                      "Блок %d/%d готов: %d/%d · %.1f сек · %.1f ток/с",
+                      chunk_number, prefill_chunks, offset + count, token_count,
+                      prefill_seconds, prefill_rate);
         set_status(completed);
         LOGE("Prompt prefill complete: chunk=%d/%d processed=%d/%d",
              chunk_number, prefill_chunks, offset + count, token_count);
@@ -237,6 +245,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
 
     std::string output;
+    const auto generation_started = SteadyClock::now();
     bool first_token_logged = false;
     bool decode_failed = false;
     bool cancelled = false;
@@ -266,6 +275,15 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         }
 
         llama_sampler_accept(sampler, token);
+        if ((i + 1) % 8 == 0) {
+            const double generation_seconds = std::chrono::duration<double>(SteadyClock::now() - generation_started).count();
+            const double generation_rate = generation_seconds > 0.0 ? (i + 1) / generation_seconds : 0.0;
+            char generation_progress[160];
+            std::snprintf(generation_progress, sizeof(generation_progress),
+                          "Генерация: %d токенов · %.1f сек · %.1f ток/с",
+                          i + 1, generation_seconds, generation_rate);
+            set_status(generation_progress);
+        }
         llama_batch next = llama_batch_get_one(const_cast<llama_token *>(&token), 1);
         if (llama_decode(ctx, next) != 0) {
             decode_failed = true;
@@ -275,7 +293,17 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
     LOGE("Generation loop finished: output_bytes=%zu cancelled=%d decode_failed=%d",
          output.size(), cancelled ? 1 : 0, decode_failed ? 1 : 0);
-    set_status(cancelled ? "Генерация остановлена" : (decode_failed ? "Ошибка декодирования" : "Генерация завершена"));
+    const double prefill_seconds = std::chrono::duration<double>(generation_started - prefill_started).count();
+    const double generation_seconds = std::chrono::duration<double>(SteadyClock::now() - generation_started).count();
+    const double total_seconds = std::chrono::duration<double>(SteadyClock::now() - inference_started).count();
+    const double prefill_rate = prefill_seconds > 0.0 ? token_count / prefill_seconds : 0.0;
+    const double generation_rate = generation_seconds > 0.0 ? output.size() / generation_seconds : 0.0;
+    char final_status[224];
+    std::snprintf(final_status, sizeof(final_status),
+                  "%s · вход %.1f сек (%.1f ток/с) · ответ %.1f сек · всего %.1f сек",
+                  cancelled ? "Остановлено" : (decode_failed ? "Ошибка декодирования" : "Готово"),
+                  prefill_seconds, prefill_rate, generation_seconds, total_seconds);
+    set_status(final_status);
     llama_sampler_free(sampler);
     llama_free(ctx);
     if (decode_failed) {
