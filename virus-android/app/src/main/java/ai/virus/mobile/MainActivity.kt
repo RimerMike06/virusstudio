@@ -3,6 +3,8 @@ package ai.virus.mobile
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,19 +24,25 @@ import androidx.lifecycle.lifecycleScope
 import ai.virus.mobile.core.RoomConversationMemory
 import ai.virus.mobile.core.VirusCore
 import ai.virus.mobile.core.VirusPersonality
+import ai.virus.mobile.model.LocalModelInfo
+import ai.virus.mobile.model.LocalModelStore
 import ai.virus.mobile.voice.VirusVoice
 import ai.virus.mobile.voice.VoiceGender
 import ai.virus.mobile.voice.VoiceStyle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private lateinit var memory: RoomConversationMemory
     private lateinit var core: VirusCore
+    private lateinit var modelStore: LocalModelStore
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         memory = RoomConversationMemory(applicationContext)
         core = VirusCore(personality = VirusPersonality.default(), memory = memory)
+        modelStore = LocalModelStore(applicationContext)
 
         setContent {
             var messageCount by remember { mutableIntStateOf(0) }
@@ -42,8 +50,29 @@ class MainActivity : ComponentActivity() {
             var voiceReady by remember { mutableStateOf(false) }
             var selectedStyle by remember { mutableStateOf(VoiceStyle.CYBERPUNK) }
             var selectedGender by remember { mutableStateOf(VoiceGender.FEMALE) }
+            var importedModel by remember { mutableStateOf<LocalModelInfo?>(null) }
+            var modelStatus by remember { mutableStateOf("Модель не выбрана. Импортируй GGUF-файл.") }
+            var importing by remember { mutableStateOf(false) }
             val voice = remember {
                 VirusVoice(applicationContext) { ready -> voiceReady = ready }
+            }
+            val modelPicker = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    importing = true
+                    lifecycleScope.launch {
+                        try {
+                            val info = withContext(Dispatchers.IO) { modelStore.import(uri) }
+                            importedModel = info
+                            modelStatus = "Файл проверен по SHA-256. Движок инференса ещё не подключён."
+                        } catch (error: Exception) {
+                            modelStatus = error.message ?: "Не удалось импортировать модель."
+                        } finally {
+                            importing = false
+                        }
+                    }
+                }
             }
 
             DisposableEffect(voice) {
@@ -52,6 +81,10 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 messageCount = memory.count()
+                importedModel = withContext(Dispatchers.IO) { modelStore.list().lastOrNull() }
+                importedModel?.let {
+                    modelStatus = "Модель сохранена локально. Движок инференса ещё не подключён."
+                }
             }
 
             MaterialTheme {
@@ -72,11 +105,22 @@ class MainActivity : ComponentActivity() {
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(top = 8.dp)
                         )
-                        Text(
-                            text = "Локальная языковая модель пока не подключена.",
-                            style = MaterialTheme.typography.bodySmall,
+
+                        Text("ЛОКАЛЬНАЯ МОДЕЛЬ", style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(top = 24.dp))
+                        Text(modelStatus, style = MaterialTheme.typography.bodySmall)
+                        importedModel?.let { model ->
+                            Text("Файл: ${model.displayName}")
+                            Text("Размер: ${model.sizeBytes / (1024 * 1024)} МБ")
+                            Text("SHA-256: ${model.sha256.take(16)}…")
+                        }
+                        Button(
+                            onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) },
+                            enabled = !importing,
                             modifier = Modifier.padding(top = 8.dp)
-                        )
+                        ) {
+                            Text(if (importing) "Импорт…" else "Выбрать GGUF-модель")
+                        }
 
                         Text(
                             text = "ГОЛОС VIRUS",
@@ -113,7 +157,7 @@ class MainActivity : ComponentActivity() {
                             Text(if (voiceReady) "Прослушать голос" else "Загрузка голосового движка…")
                         }
                         Text(
-                            text = "Доступные голоса зависят от движка озвучивания Android. Стиль меняет высоту и скорость речи.",
+                            text = "Голоса зависят от движка Android; стили меняют высоту и скорость речи.",
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 8.dp)
                         )
