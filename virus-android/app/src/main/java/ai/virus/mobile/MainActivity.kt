@@ -1,6 +1,8 @@
 package ai.virus.mobile
 
 import android.os.Bundle
+import android.widget.Toast
+import ai.virus.mobile.thermal.ThermalGuard
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,19 +39,27 @@ class MainActivity : ComponentActivity() {
     private lateinit var memory: RoomConversationMemory
     private lateinit var core: VirusCore
     private lateinit var modelStore: LocalModelStore
+    private lateinit var thermalGuard: ThermalGuard
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         memory = RoomConversationMemory(applicationContext)
         core = VirusCore(personality = VirusPersonality.default(), memory = memory)
         modelStore = LocalModelStore(applicationContext)
+        thermalGuard = ThermalGuard(applicationContext) { reason ->
+            runOnUiThread {
+                Toast.makeText(this, "VIRUS: защита от перегрева. $reason", Toast.LENGTH_LONG).show()
+            }
+        }
+        thermalGuard.start()
 
         setContent {
             var messageCount by remember { mutableIntStateOf(0) }
             var showClearDialog by remember { mutableStateOf(false) }
             var voiceReady by remember { mutableStateOf(false) }
             var selectedStyle by remember { mutableStateOf(VoiceStyle.CYBERPUNK) }
-            var selectedGender by remember { mutableStateOf(VoiceGender.FEMALE) }\n            var voiceSelectionStatus by remember { mutableStateOf("Проверка доступных русских голосов…") }
+            var selectedGender by remember { mutableStateOf(VoiceGender.FEMALE) }
+            var voiceSelectionStatus by remember { mutableStateOf("Проверка доступных русских голосов…") }
             var importedModel by remember { mutableStateOf<LocalModelInfo?>(null) }
             var modelStatus by remember { mutableStateOf("Модель не выбрана. Импортируй GGUF-файл.") }
             var importing by remember { mutableStateOf(false) }
@@ -136,7 +146,8 @@ class MainActivity : ComponentActivity() {
                                 }) { Text(style.title) }
                             }
                         }
-                        Text("Тембр: ${selectedGender.title}")\n                        Text(voiceSelectionStatus, style = MaterialTheme.typography.bodySmall)
+                        Text("Тембр: ${selectedGender.title}")
+                        Text(voiceSelectionStatus, style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             VoiceGender.values().forEach { gender ->
                                 TextButton(onClick = {
@@ -200,6 +211,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (::thermalGuard.isInitialized) thermalGuard.stop()
         if (::memory.isInitialized) memory.close()
         super.onDestroy()
     }
