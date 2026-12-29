@@ -6,13 +6,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Loads the GGUF weights once and reuses them across turns.
- * A fresh inference context is created per turn; model weights remain resident.
+ * Keeps model weights resident across turns while creating a fresh inference
+ * context for each request. Oldest chat turns are trimmed to fit the native
+ * context budget conservatively.
  */
 class LlamaCppLanguageModel(
     private val engine: LlamaCppEngine,
     private val model: LocalModelInfo,
-    private val maxTokens: Int = 384
+    private val maxTokens: Int = 384,
+    private val promptCharacterBudget: Int = 6000
 ) : LanguageModel {
 
     @Volatile
@@ -30,20 +32,37 @@ class LlamaCppLanguageModel(
             engine.load(model)
             isLoaded = true
         }
-        val prompt = buildString {
-            appendLine("System: ${request.systemInstruction}")
-            appendLine()
-            request.messages.forEach { message ->
-                when (message.role.name) {
-                    "USER" -> append("User: ")
-                    "ASSISTANT" -> append("Assistant: ")
-                    else -> append("System: ")
-                }
-                appendLine(message.text)
+        val prompt = buildPrompt(request)
+        engine.generate(model, prompt, maxTokens)
+    }
+
+    private fun buildPrompt(request: ModelRequest): String {
+        val system = "System: ${request.systemInstruction}\n\n"
+        val budget = (promptCharacterBudget - system.length - 32).coerceAtLeast(512)
+        val selected = ArrayDeque<String>()
+        var used = 0
+
+        request.messages.asReversed().forEach { message ->
+            val prefix = when (message.role.name) {
+                "USER" -> "User: "
+                "ASSISTANT" -> "Assistant: "
+                else -> "System: "
             }
+            val line = prefix + message.text + "\n"
+            if (used + line.length <= budget) {
+                selected.addFirst(line)
+                used += line.length
+            }
+        }
+
+        return buildString {
+            append(system)
+            if (selected.size < request.messages.size) {
+                appendLine("[Earlier conversation omitted to fit the context.]")
+            }
+            selected.forEach(::append)
             append("Assistant:")
         }
-        engine.generate(model, prompt, maxTokens)
     }
 
     fun cancel() = engine.cancel()
