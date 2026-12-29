@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
         core = VirusCore(personality = VirusPersonality.default(), memory = memory)
         modelStore = LocalModelStore(applicationContext)
         inferenceJournal = InferenceJournal(applicationContext)
+        runCatching { inferenceJournal.recoverInterruptedRun() }
         thermalGuard = ThermalGuard(applicationContext) { reason ->
             runOnUiThread {
                 Toast.makeText(this, "VIRUS: защита от перегрева. $reason", Toast.LENGTH_LONG).show()
@@ -131,8 +132,21 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(sending) {
+                var lastPersistedStatus = ""
+                var lastHeartbeat = 0L
                 while (sending) {
-                    inferenceStatus = activeLanguageModel?.diagnosticStatus() ?: "Модель не подключена"
+                    val current = activeLanguageModel?.diagnosticStatus() ?: "Модель не подключена"
+                    inferenceStatus = current
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (current != lastPersistedStatus || now - lastHeartbeat >= 5_000L) {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                inferenceJournal.appendEvent("PROGRESS", importedModel?.displayName ?: "Локальная модель", current)
+                            }
+                        }
+                        lastPersistedStatus = current
+                        lastHeartbeat = now
+                    }
                     delay(500)
                 }
                 inferenceStatus = activeLanguageModel?.diagnosticStatus() ?: "Модель не подключена"
@@ -210,13 +224,17 @@ class MainActivity : ComponentActivity() {
                                     if (message.isNotBlank()) {
                                         sending = true
                                         lifecycleScope.launch {
+                                            val modelName = importedModel?.displayName ?: "Локальная модель"
+                                            withContext(Dispatchers.IO) {
+                                                inferenceJournal.appendEvent("RUN_START", modelName, "Запрос принят приложением; ожидается начало обработки.")
+                                            }
                                             try {
                                                 val answer = core.send(message)
                                                 chat = core.history(100)
                                                 chatStatus = if (core.hasModel()) "Локальная модель ответила." else answer
                                                 if (core.hasModel()) {
                                                     val finalDiagnostic = activeLanguageModel?.diagnosticStatus() ?: "Диагностика недоступна"
-                                                    inferenceJournal.append(importedModel?.displayName ?: "Локальная модель", "SUCCESS", finalDiagnostic)
+                                                    withContext(Dispatchers.IO) { inferenceJournal.appendEvent("RUN_FINISH", modelName, "SUCCESS · $finalDiagnostic") }
                                                     journalStatus = "Результат генерации добавлен в дневник."
                                                     voice.speak(answer)
                                                 }
@@ -224,7 +242,7 @@ class MainActivity : ComponentActivity() {
                                             } catch (error: Exception) {
                                                 chatStatus = "Генерация завершилась: ${error.message ?: "ошибка"}"
                                                 val finalDiagnostic = activeLanguageModel?.diagnosticStatus() ?: "Диагностика недоступна"
-                                                inferenceJournal.append(importedModel?.displayName ?: "Локальная модель", "ERROR: ${error.message ?: "unknown"}", finalDiagnostic)
+                                                withContext(Dispatchers.IO) { inferenceJournal.appendEvent("RUN_ERROR", modelName, "ERROR: ${error.message ?: "unknown"} · $finalDiagnostic") }
                                                 journalStatus = "Ошибка также записана в дневник."
                                                 chat = core.history(100)
                                             } finally {
