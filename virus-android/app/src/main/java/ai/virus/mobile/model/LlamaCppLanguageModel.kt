@@ -7,14 +7,13 @@ import kotlinx.coroutines.withContext
 
 /**
  * Keeps model weights resident across turns while creating a fresh inference
- * context for each request. Oldest chat turns are trimmed to fit the native
- * context budget conservatively.
+ * context for each request. Uses the Qwen2.5 ChatML conversation format.
  */
 class LlamaCppLanguageModel(
     private val engine: LlamaCppEngine,
     private val model: LocalModelInfo,
-    private val maxTokens: Int = 384,
-    private val promptCharacterBudget: Int = 6000
+    private val maxTokens: Int = 192,
+    private val promptCharacterBudget: Int = 3600
 ) : LanguageModel {
 
     @Volatile
@@ -33,35 +32,40 @@ class LlamaCppLanguageModel(
             isLoaded = true
         }
         val prompt = buildPrompt(request)
-        engine.generate(model, prompt, maxTokens)
+        engine.generate(model, prompt, maxTokens).also { result ->
+            if (result.isBlank()) {
+                throw IllegalStateException("Модель завершила генерацию без текста. Проверь формат запроса и журнал VIRUS-LLAMA.")
+            }
+        }
     }
 
     private fun buildPrompt(request: ModelRequest): String {
-        val system = "System: ${request.systemInstruction}\n\n"
-        val budget = (promptCharacterBudget - system.length - 32).coerceAtLeast(512)
+        val system = "<|im_start|>system\n${request.systemInstruction.trim()}<|im_end|>\n"
+        val budget = (promptCharacterBudget - system.length - 64).coerceAtLeast(512)
         val selected = ArrayDeque<String>()
         var used = 0
 
         request.messages.asReversed().forEach { message ->
-            val prefix = when (message.role.name) {
-                "USER" -> "User: "
-                "ASSISTANT" -> "Assistant: "
-                else -> "System: "
+            val role = when (message.role.name) {
+                "USER" -> "user"
+                "ASSISTANT" -> "assistant"
+                else -> "system"
             }
-            val line = prefix + message.text + "\n"
-            if (used + line.length <= budget) {
-                selected.addFirst(line)
-                used += line.length
+            val text = message.text.trim()
+            val block = "<|im_start|>$role\n$text<|im_end|>\n"
+            if (used + block.length <= budget) {
+                selected.addFirst(block)
+                used += block.length
             }
         }
 
         return buildString {
             append(system)
             if (selected.size < request.messages.size) {
-                appendLine("[Earlier conversation omitted to fit the context.]")
+                append("<|im_start|>system\n[Earlier conversation omitted to fit the context.]<|im_end|>\n")
             }
-            selected.forEach { append(it) }
-            append("Assistant:")
+            selected.forEach(::append)
+            append("<|im_start|>assistant\n")
         }
     }
 
