@@ -9,21 +9,28 @@ interface LanguageModel {
     suspend fun generate(request: ModelRequest): String
 }
 
-/**
- * Orchestrates personality, local conversation context and a replaceable
- * inference engine. A real local model adapter is intentionally injected later.
- */
+/** Coordinates personality, persistent conversation memory and the active model adapter. */
 class VirusCore(
     val personality: VirusPersonality,
     private val memory: ConversationMemory = InMemoryConversationMemory(),
-    private val model: LanguageModel? = null
+    model: LanguageModel? = null
 ) {
+    @Volatile
+    private var activeModel: LanguageModel? = model
+
+    fun setModel(model: LanguageModel?) {
+        activeModel = model
+    }
+
+    fun hasModel(): Boolean = activeModel != null
+
     suspend fun send(text: String): String {
         val cleaned = text.trim()
         require(cleaned.isNotEmpty()) { "Message cannot be empty" }
 
         memory.append(ConversationMessage(role = MessageRole.USER, text = cleaned))
-        val engine = model ?: return "Я получил сообщение. Локальная языковая модель ещё не подключена."
+        val engine = activeModel
+            ?: return "Сообщение сохранено. Локальная языковая модель не подключена."
         val response = engine.generate(
             ModelRequest(
                 systemInstruction = personality.systemInstruction,
