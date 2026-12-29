@@ -2,24 +2,55 @@ package ai.virus.mobile.model
 
 import android.content.Context
 import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Append-only, on-device performance journal. It stores metrics, not prompts or answers. */
+/**
+ * Crash-resilient append-only journal stored in the app's private files directory.
+ * Each event is synchronously flushed to disk; prompts and generated answers are never stored.
+ */
 class InferenceJournal(context: Context) {
     private val file = File(context.filesDir, "inference-journal.txt")
 
     @Synchronized
     fun append(modelName: String, result: String, status: String) {
-        val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-        val safeModel = modelName.replace('\n', ' ').replace('\r', ' ')
-        val safeResult = result.replace('\n', ' ').replace('\r', ' ')
-        val safeStatus = status.replace('\n', ' ').replace('\r', ' ')
-        file.appendText(
-            "[$timestamp]\nМодель: $safeModel\nРезультат: $safeResult\nДиагностика: $safeStatus\n---\n",
-            Charsets.UTF_8
+        appendEvent(result, modelName, status)
+    }
+
+    @Synchronized
+    fun appendEvent(event: String, modelName: String, status: String) {
+        val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+        fun safe(value: String) = value.replace('\n', ' ').replace('\r', ' ')
+        val record = "[$timestamp] Событие: ${safe(event)}\n" +
+            "Модель: ${safe(modelName)}\nДиагностика: ${safe(status)}\n---\n"
+        try {
+            FileOutputStream(file, true).use { stream ->
+                stream.write(record.toByteArray(Charsets.UTF_8))
+                stream.flush()
+                stream.fd.sync()
+            }
+        } catch (error: Exception) {
+            android.util.Log.e("VIRUS-JOURNAL", "Не удалось сохранить событие дневника", error)
+            throw error
+        }
+    }
+
+    /** Marks a request left unfinished by process death or an earlier crash. */
+    @Synchronized
+    fun recoverInterruptedRun() {
+        if (!file.exists()) return
+        val content = runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
+        val lastStart = content.lastIndexOf("Событие: RUN_START")
+        val lastFinish = maxOf(
+            content.lastIndexOf("Событие: RUN_FINISH"),
+            content.lastIndexOf("Событие: RUN_ERROR"),
+            content.lastIndexOf("Событие: RUN_CANCELLED")
         )
+        if (lastStart >= 0 && lastStart > lastFinish) {
+            appendEvent("APP_RECOVERED_AFTER_UNFINISHED_RUN", "unknown", "Предыдущий процесс завершился до записи результата. Последний статус см. выше.")
+        }
     }
 
     @Synchronized
