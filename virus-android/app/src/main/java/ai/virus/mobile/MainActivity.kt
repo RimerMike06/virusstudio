@@ -2,35 +2,47 @@ package ai.virus.mobile
 
 import android.os.Bundle
 import android.widget.Toast
+import ai.virus.mobile.core.ConversationMessage
+import ai.virus.mobile.core.RoomConversationMemory
+import ai.virus.mobile.core.VirusCore
+import ai.virus.mobile.core.VirusPersonality
+import ai.virus.mobile.model.LlamaCppEngine
+import ai.virus.mobile.model.LlamaCppLanguageModel
+import ai.virus.mobile.model.LocalModelInfo
+import ai.virus.mobile.model.LocalModelStore
 import ai.virus.mobile.thermal.ThermalGuard
+import ai.virus.mobile.voice.VirusVoice
+import ai.virus.mobile.voice.VoiceGender
+import ai.virus.mobile.voice.VoiceStyle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
-import ai.virus.mobile.core.RoomConversationMemory
-import ai.virus.mobile.core.VirusCore
-import ai.virus.mobile.core.VirusPersonality
-import ai.virus.mobile.model.LocalModelInfo
-import ai.virus.mobile.model.LocalModelStore
-import ai.virus.mobile.voice.VirusVoice
-import ai.virus.mobile.voice.VoiceGender
-import ai.virus.mobile.voice.VoiceStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,7 +66,9 @@ class MainActivity : ComponentActivity() {
         thermalGuard.start()
 
         setContent {
-            var messageCount by remember { mutableIntStateOf(0) }
+            var chat by remember { mutableStateOf<List<ConversationMessage>>(emptyList()) }
+            var draft by remember { mutableStateOf("") }
+            var sending by remember { mutableStateOf(false) }
             var showClearDialog by remember { mutableStateOf(false) }
             var voiceReady by remember { mutableStateOf(false) }
             var selectedStyle by remember { mutableStateOf(VoiceStyle.CYBERPUNK) }
@@ -63,6 +77,8 @@ class MainActivity : ComponentActivity() {
             var importedModel by remember { mutableStateOf<LocalModelInfo?>(null) }
             var modelStatus by remember { mutableStateOf("Модель не выбрана. Импортируй GGUF-файл.") }
             var importing by remember { mutableStateOf(false) }
+            var chatStatus by remember { mutableStateOf("Чат готов. Выбери локальную модель для ответов ИИ.") }
+            val listState = rememberLazyListState()
             val voice = remember {
                 VirusVoice(applicationContext) { ready -> voiceReady = ready }
             }
@@ -75,7 +91,7 @@ class MainActivity : ComponentActivity() {
                         try {
                             val info = withContext(Dispatchers.IO) { modelStore.import(uri) }
                             importedModel = info
-                            modelStatus = "Файл проверен по SHA-256. Движок инференса ещё не подключён."
+                            activateModel(info) { status -> modelStatus = status; chatStatus = status }
                         } catch (error: Exception) {
                             modelStatus = error.message ?: "Не удалось импортировать модель."
                         } finally {
@@ -90,55 +106,103 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
-                messageCount = memory.count()
+                chat = core.history(100)
                 importedModel = withContext(Dispatchers.IO) { modelStore.list().lastOrNull() }
-                importedModel?.let {
-                    modelStatus = "Модель сохранена локально. Движок инференса ещё не подключён."
+                importedModel?.let { info ->
+                    activateModel(info) { status -> modelStatus = status; chatStatus = status }
                 }
+            }
+
+            LaunchedEffect(chat.size) {
+                if (chat.isNotEmpty()) listState.animateScrollToItem(chat.lastIndex)
             }
 
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Column(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        modifier = Modifier.fillMaxSize().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(text = core.personality.name, style = MaterialTheme.typography.headlineLarge)
-                        Text(
-                            text = "Локальное ядро VIRUS AI",
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(top = 12.dp)
-                        )
-                        Text(
-                            text = "Зашифрованная локальная память: $messageCount сообщений",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(top = 8.dp)
-                        )
+                        Text(core.personality.name, style = MaterialTheme.typography.headlineLarge)
+                        Text("Локальное ядро VIRUS AI", style = MaterialTheme.typography.titleMedium)
+                        Text(chatStatus, style = MaterialTheme.typography.bodySmall)
 
-                        Text("ЛОКАЛЬНАЯ МОДЕЛЬ", style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(top = 24.dp))
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            state = listState,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(chat, key = { it.id }) { message ->
+                                val speaker = if (message.role.name == "USER") "Ты" else "VIRUS"
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (message.role.name == "USER")
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(Modifier.padding(12.dp)) {
+                                        Text(speaker, style = MaterialTheme.typography.labelMedium)
+                                        Text(message.text, style = MaterialTheme.typography.bodyLarge)
+                                    }
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Сообщение VIRUS") },
+                            enabled = !sending,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = {
+                                if (draft.isNotBlank() && !sending) sendMessage(draft) { updated, status ->
+                                    chat = updated
+                                    chatStatus = status
+                                    draft = ""
+                                }
+                            })
+                        )
+                        Button(
+                            onClick = {
+                                val message = draft
+                                if (message.isNotBlank() && !sending) {
+                                    sending = true
+                                    lifecycleScope.launch {
+                                        try {
+                                            val answer = core.send(message)
+                                            chat = core.history(100)
+                                            chatStatus = if (core.hasModel()) "Локальная модель ответила." else answer
+                                            draft = ""
+                                        } catch (error: Exception) {
+                                            chatStatus = "Ошибка ответа модели: ${error.message ?: "неизвестная ошибка"}"
+                                            chat = core.history(100)
+                                        } finally {
+                                            sending = false
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = draft.isNotBlank() && !sending,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (sending) "VIRUS думает…" else "Отправить") }
+
+                        Text("МОДЕЛЬ", style = MaterialTheme.typography.titleMedium)
                         Text(modelStatus, style = MaterialTheme.typography.bodySmall)
                         importedModel?.let { model ->
-                            Text("Файл: ${model.displayName}")
-                            Text("Размер: ${model.sizeBytes / (1024 * 1024)} МБ")
-                            Text("SHA-256: ${model.sha256.take(16)}…")
+                            Text("${model.displayName} · ${model.sizeBytes / (1024 * 1024)} МБ")
+                            Text("SHA-256: ${model.sha256.take(16)}…", style = MaterialTheme.typography.bodySmall)
                         }
                         Button(
                             onClick = { modelPicker.launch(arrayOf("application/octet-stream", "*/*")) },
                             enabled = !importing,
-                            modifier = Modifier.padding(top = 8.dp)
-                        ) {
-                            Text(if (importing) "Импорт…" else "Выбрать GGUF-модель")
-                        }
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (importing) "Импорт…" else "Выбрать GGUF-модель") }
 
-                        Text(
-                            text = "ГОЛОС VIRUS",
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(top = 24.dp)
-                        )
-                        Text("Стиль: ${selectedStyle.title}")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("ГОЛОС VIRUS", style = MaterialTheme.typography.titleMedium)
+                        Text("Стиль: ${selectedStyle.title} · Тембр: ${selectedGender.title}")
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             VoiceStyle.values().forEach { style ->
                                 TextButton(onClick = {
                                     selectedStyle = style
@@ -146,21 +210,18 @@ class MainActivity : ComponentActivity() {
                                 }) { Text(style.title) }
                             }
                         }
-                        Text("Тембр: ${selectedGender.title}")
-                        Text(voiceSelectionStatus, style = MaterialTheme.typography.bodySmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             VoiceGender.values().forEach { gender ->
                                 TextButton(onClick = {
                                     selectedGender = gender
                                     val available = voice.selectGender(gender)
-                                    voiceSelectionStatus = if (available) {
+                                    voiceSelectionStatus = if (available)
                                         "Выбран голос: ${voice.selectedVoice()}"
-                                    } else {
-                                        "В Android TTS не найден отдельный русский голос для варианта «${gender.title}». Установи дополнительный голос в настройках синтеза речи Android."
-                                    }
+                                    else "Отдельный русский голос не найден в установленном Android TTS."
                                 }) { Text(gender.title) }
                             }
                         }
+                        Text(voiceSelectionStatus, style = MaterialTheme.typography.bodySmall)
                         Button(
                             onClick = {
                                 voice.style = selectedStyle
@@ -168,22 +229,13 @@ class MainActivity : ComponentActivity() {
                                 voice.speak("Система VIRUS активна. Я готов к работе.")
                             },
                             enabled = voiceReady,
-                            modifier = Modifier.padding(top = 8.dp)
-                        ) {
-                            Text(if (voiceReady) "Прослушать голос" else "Загрузка голосового движка…")
-                        }
-                        Text(
-                            text = "Голоса зависят от движка Android; стили меняют высоту и скорость речи.",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 8.dp)
-                        )
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (voiceReady) "Прослушать голос" else "Загрузка голосового движка…") }
 
                         Button(
                             onClick = { showClearDialog = true },
-                            modifier = Modifier.padding(top = 24.dp)
-                        ) {
-                            Text("Очистить память")
-                        }
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Очистить память") }
                     }
                 }
             }
@@ -198,7 +250,7 @@ class MainActivity : ComponentActivity() {
                             showClearDialog = false
                             lifecycleScope.launch {
                                 memory.clear()
-                                messageCount = 0
+                                chat = emptyList()
                             }
                         }) { Text("Удалить") }
                     },
@@ -207,6 +259,17 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
+        }
+    }
+
+    private fun activateModel(info: LocalModelInfo, report: (String) -> Unit) {
+        try {
+            val engine = LlamaCppEngine()
+            core.setModel(LlamaCppLanguageModel(engine, info))
+            report("Модель подключена к VIRUS CORE: ${info.displayName}")
+        } catch (error: Throwable) {
+            core.setModel(null)
+            report("Не удалось инициализировать native-движок: ${error.message ?: error.javaClass.simpleName}")
         }
     }
 
