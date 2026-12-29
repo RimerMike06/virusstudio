@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var core: VirusCore
     private lateinit var modelStore: LocalModelStore
     private lateinit var thermalGuard: ThermalGuard
+    @Volatile private var activeLanguageModel: LlamaCppLanguageModel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -266,19 +267,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun activateModel(info: LocalModelInfo, report: (String) -> Unit) {
+    private suspend fun activateModel(info: LocalModelInfo, report: (String) -> Unit) {
+        report("Загрузка модели в оперативную память…")
         try {
-            val engine = LlamaCppEngine()
-            core.setModel(LlamaCppLanguageModel(engine, info))
-            report("Модель подключена к VIRUS CORE: ${info.displayName}")
+            activeLanguageModel?.unload()
+            val candidate = LlamaCppLanguageModel(LlamaCppEngine(), info)
+            candidate.load()
+            activeLanguageModel = candidate
+            core.setModel(candidate)
+            report("Модель загружена и подключена: ${info.displayName}")
         } catch (error: Throwable) {
             core.setModel(null)
-            report("Не удалось инициализировать native-движок: ${error.message ?: error.javaClass.simpleName}")
+            activeLanguageModel = null
+            report("Не удалось загрузить модель: ${error.message ?: error.javaClass.simpleName}")
         }
     }
 
     override fun onDestroy() {
         if (::thermalGuard.isInitialized) thermalGuard.stop()
+        activeLanguageModel?.cancel()
+        val modelToClose = activeLanguageModel
+        if (modelToClose != null) {
+            Thread { runCatching { modelToClose.shutdown() } }.start()
+        }
         if (::memory.isInitialized) memory.close()
         super.onDestroy()
     }
