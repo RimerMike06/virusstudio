@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
             var showClearDialog by remember { mutableStateOf(false) }
 
             LaunchedEffect(Unit) {
-                messageCount = core.history(Int.MAX_VALUE).size
+                messageCount = memory.count()
             }
 
             MaterialTheme {
