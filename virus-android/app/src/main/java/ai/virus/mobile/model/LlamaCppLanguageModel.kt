@@ -6,8 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Adapts the synchronous JNI inference bridge to VIRUS CORE's suspend API.
- * Native inference is deliberately dispatched away from the Android main thread.
+ * Loads the GGUF weights once and reuses them across turns.
+ * A fresh inference context is created per turn; model weights remain resident.
  */
 class LlamaCppLanguageModel(
     private val engine: LlamaCppEngine,
@@ -15,7 +15,21 @@ class LlamaCppLanguageModel(
     private val maxTokens: Int = 384
 ) : LanguageModel {
 
+    @Volatile
+    private var isLoaded = false
+
+    suspend fun load() = withContext(Dispatchers.IO) {
+        if (!isLoaded) {
+            engine.load(model)
+            isLoaded = true
+        }
+    }
+
     override suspend fun generate(request: ModelRequest): String = withContext(Dispatchers.IO) {
+        if (!isLoaded) {
+            engine.load(model)
+            isLoaded = true
+        }
         val prompt = buildString {
             appendLine("System: ${request.systemInstruction}")
             appendLine()
@@ -30,5 +44,14 @@ class LlamaCppLanguageModel(
             append("Assistant:")
         }
         engine.generate(model, prompt, maxTokens)
+    }
+
+    fun cancel() = engine.cancel()
+
+    suspend fun unload() = withContext(Dispatchers.IO) {
+        if (isLoaded) {
+            engine.unload()
+            isLoaded = false
+        }
     }
 }
