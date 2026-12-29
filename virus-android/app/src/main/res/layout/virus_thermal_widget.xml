@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/thermal_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="16dp"
+    android:background="#211A2D">
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="VIRUS • THERMAL"
+        android:textColor="#D8C6FF"
+        android:textStyle="bold"
+        android:textSize="13sp" />
+    <TextView
+        android:id="@+id/thermal_temperature"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="— °C"
+        android:textColor="#FFFFFF"
+        android:textSize="30sp"
+        android:textStyle="bold"
+        android:paddingTop="4dp" />
+    <TextView
+        android:id="@+id/thermal_status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Ожидание данных"
+        android:textColor="#E7E0EF"
+        android:textSize="12sp" />
+    <TextView
+        android:id="@+id/thermal_source"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Температура батареи"
+        android:textColor="#B9ADC9"
+        android:textSize="10sp"
+        android:paddingTop="4dp" />
+</LinearLayout>
