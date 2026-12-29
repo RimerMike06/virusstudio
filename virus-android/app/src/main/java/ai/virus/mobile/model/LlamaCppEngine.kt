@@ -12,6 +12,7 @@ class LlamaCppEngine {
     }
 
     external fun nativeVersion(): String
+    private external fun nativeStatus(): String
     private external fun nativeLoad(modelPath: String): Boolean
     private external fun nativeGenerate(modelPath: String, prompt: String, maxTokens: Int): String
     private external fun nativeCancel()
@@ -21,6 +22,7 @@ class LlamaCppEngine {
     private var loadedPath: String? = null
 
     fun version(): String = nativeVersion()
+    fun status(): String = nativeStatus()
 
     @Synchronized
     fun load(model: LocalModelInfo) {
