@@ -9,7 +9,9 @@ android {
     namespace = "ai.virus.mobile"
     compileSdk = 35
 
-    defaultConfig {\n        ndk { abiFilters += listOf("arm64-v8a") }\n        externalNativeBuild { cmake { cppFlags += listOf("-std=c++17") } }
+    defaultConfig {
+        ndk { abiFilters += listOf("arm64-v8a") }
+        externalNativeBuild { cmake { cppFlags += listOf("-std=c++17") } }
         applicationId = "ai.virus.mobile"
         minSdk = 26
         targetSdk = 35
@@ -17,7 +19,9 @@ android {
         versionName = "1.0.0-core"
     }
 
-    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }\n\n    buildFeatures { compose = true }
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
+
+    buildFeatures { compose = true }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
