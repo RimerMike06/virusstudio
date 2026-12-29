@@ -51,7 +51,6 @@ class VirusVoice(context: Context, private val onReady: (Boolean) -> Unit = {}) 
             .map { InstalledVoice(it.name, it.locale.toLanguageTag(), it.quality) }
 
     fun selectGender(requested: VoiceGender): Boolean {
-        gender = requested
         val engine = tts ?: return false
         val russian = engine.voices.orEmpty().filter { it.locale.language == "ru" }
         val terms = when (requested) {
@@ -66,6 +65,7 @@ class VirusVoice(context: Context, private val onReady: (Boolean) -> Unit = {}) 
             return false
         }
         engine.voice = selected
+        gender = requested
         selectedVoiceName = selected.name
         applyStyle()
         return true
