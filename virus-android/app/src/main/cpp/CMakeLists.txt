@@ -18,7 +18,7 @@ set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
 set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 
-# Experimental Adreno OpenCL backend. Vulkan remains disabled.
+# Keep the debug APK debuggable while optimizing native inference.
 set(CMAKE_C_FLAGS_DEBUG "-O3 -DNDEBUG" CACHE STRING "" FORCE)
 set(CMAKE_CXX_FLAGS_DEBUG "-O3 -DNDEBUG" CACHE STRING "" FORCE)
 
