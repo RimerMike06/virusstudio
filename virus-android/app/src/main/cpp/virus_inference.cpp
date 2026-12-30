@@ -128,9 +128,12 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
     llama_context_params ctx_params = llama_context_default_params();
     ctx_params.n_ctx = 2048;
-    ctx_params.n_batch = 32;
-    ctx_params.n_threads = 3;
-    ctx_params.n_threads_batch = 3;
+    // First measured candidate for Snapdragon 8 Elite: 4 generation threads,
+    // 6 prompt-processing threads. CPU affinity is intentionally not forced yet;
+    // Android may expose a different CPU topology or restrict affinity changes.
+    ctx_params.n_batch = 128;
+    ctx_params.n_threads = 4;
+    ctx_params.n_threads_batch = 6;
     LOGE("Creating inference context: n_ctx=%u n_batch=%u n_threads=%d n_threads_batch=%d",
          ctx_params.n_ctx, ctx_params.n_batch, ctx_params.n_threads, ctx_params.n_threads_batch);
     const auto context_started = std::chrono::steady_clock::now();
