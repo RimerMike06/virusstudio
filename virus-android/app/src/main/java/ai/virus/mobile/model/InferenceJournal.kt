@@ -43,10 +43,13 @@ class InferenceJournal(context: Context) {
         if (!file.exists()) return
         val content = runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
         val lastStart = content.lastIndexOf("Событие: RUN_START")
+        // Recovery itself closes the interrupted run. Without this marker,
+        // every subsequent app launch would append another recovery event.
         val lastFinish = maxOf(
             content.lastIndexOf("Событие: RUN_FINISH"),
             content.lastIndexOf("Событие: RUN_ERROR"),
-            content.lastIndexOf("Событие: RUN_CANCELLED")
+            content.lastIndexOf("Событие: RUN_CANCELLED"),
+            content.lastIndexOf("Событие: APP_RECOVERED_AFTER_UNFINISHED_RUN")
         )
         if (lastStart >= 0 && lastStart > lastFinish) {
             appendEvent("APP_RECOVERED_AFTER_UNFINISHED_RUN", "unknown", "Предыдущий процесс завершился до записи результата. Последний статус см. выше.")
