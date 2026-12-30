@@ -1,5 +1,5 @@
 name: VIRUS Android build
-# Build current branch head with 64-token mobile prefill tuning.
+# Build the exact pushed branch head; verify native diagnostics in the produced APK.
 
 on:
   pull_request:
