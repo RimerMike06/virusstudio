@@ -59,11 +59,13 @@ jobs:
           mkdir -p "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android"
           find /tmp/opencl-loader-build -name libOpenCL.so -type f -print -quit | grep . | xargs -I{} cp {} "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libOpenCL.so"
 
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
       - name: Build isolated experimental APK
-        working-directory: virus-android
-        run: |
-          chmod +x ./gradlew
-          ./gradlew --no-daemon :app:assembleDebug
+        run: gradle -p virus-android --no-daemon assembleDebug
 
       - name: Upload experimental APK
         uses: actions/upload-artifact@v4
