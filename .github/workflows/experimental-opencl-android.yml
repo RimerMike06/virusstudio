@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - virus-experimental-opencl-8layers
+      - virus-opencl-diagnostics-updatefix
   pull_request:
     branches:
       - virus-core-10
