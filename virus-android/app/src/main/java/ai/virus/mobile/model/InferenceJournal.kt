@@ -1,18 +1,24 @@
 package ai.virus.mobile.model
 
 import android.content.Context
+import android.os.Build
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * Crash-resilient append-only journal stored in the app's private files directory.
- * Each event is synchronously flushed to disk; prompts and generated answers are never stored.
+ * Prompts and generated answers are never stored.
  */
-class InferenceJournal(context: Context) {
+class InferenceJournal(private val context: Context) {
     private val file = File(context.filesDir, "inference-journal.txt")
+    private val jsonFile = File(context.filesDir, "inference-journal.jsonl")
 
     @Synchronized
     fun append(modelName: String, result: String, status: String) {
@@ -21,18 +27,31 @@ class InferenceJournal(context: Context) {
 
     @Synchronized
     fun appendEvent(event: String, modelName: String, status: String) {
-        val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+        val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(Date())
         fun safe(value: String) = value.replace('\n', ' ').replace('\r', ' ')
-        val record = "[$timestamp] Событие: ${safe(event)}\n" +
-            "Модель: ${safe(modelName)}\nДиагностика: ${safe(status)}\n---\n"
+        val cleanEvent = safe(event)
+        val cleanModel = safe(modelName)
+        val cleanStatus = safe(status)
+        val record = "[$timestamp] Событие: $cleanEvent\nМодель: $cleanModel\nДиагностика: $cleanStatus\n---\n"
+        val jsonRecord = JSONObject()
+            .put("timestamp", timestamp)
+            .put("event", cleanEvent)
+            .put("model", cleanModel)
+            .put("status", cleanStatus)
+            .toString() + "\n"
         try {
             FileOutputStream(file, true).use { stream ->
                 stream.write(record.toByteArray(Charsets.UTF_8))
                 stream.flush()
                 stream.fd.sync()
             }
+            FileOutputStream(jsonFile, true).use { stream ->
+                stream.write(jsonRecord.toByteArray(Charsets.UTF_8))
+                stream.flush()
+                stream.fd.sync()
+            }
         } catch (error: Exception) {
-            android.util.Log.e("VIRUS-JOURNAL", "Не удалось сохранить событие дневника", error)
+            android.util.Log.e("VIRUS-JOURNAL", "Не удалось сохранить событие журнала", error)
             throw error
         }
     }
@@ -46,14 +65,11 @@ class InferenceJournal(context: Context) {
         appendEvent("APP_PREVIOUS_PROCESS_EXIT", "Android system", details)
     }
 
-    /** Marks a request left unfinished by process death or an earlier crash. */
     @Synchronized
     fun recoverInterruptedRun() {
         if (!file.exists()) return
         val content = runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
         val lastStart = content.lastIndexOf("Событие: RUN_START")
-        // Recovery itself closes the interrupted run. Without this marker,
-        // every subsequent app launch would append another recovery event.
         val lastFinish = maxOf(
             content.lastIndexOf("Событие: RUN_FINISH"),
             content.lastIndexOf("Событие: RUN_ERROR"),
@@ -61,15 +77,73 @@ class InferenceJournal(context: Context) {
             content.lastIndexOf("Событие: APP_RECOVERED_AFTER_UNFINISHED_RUN")
         )
         if (lastStart >= 0 && lastStart > lastFinish) {
-            appendEvent("APP_RECOVERED_AFTER_UNFINISHED_RUN", "unknown", "Предыдущий процесс завершился до записи результата. Последний статус см. выше.")
+            appendEvent("APP_RECOVERED_AFTER_UNFINISHED_RUN", "unknown", "Предыдущий процесс завершился до записи результата.")
         }
     }
 
     @Synchronized
     fun read(): String = if (file.exists()) file.readText(Charsets.UTF_8) else ""
 
+    /** Creates a self-contained ZIP bundle for sharing or attaching to a support request. */
+    @Synchronized
+    fun createZipArchive(): ByteArray {
+        val now = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
+        val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        val appVersion = packageInfo.versionName ?: "unknown"
+        val appVersionCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else @Suppress("DEPRECATION") packageInfo.versionCode.toLong()
+        val device = JSONObject()
+            .put("manufacturer", Build.MANUFACTURER)
+            .put("brand", Build.BRAND)
+            .put("model", Build.MODEL)
+            .put("device", Build.DEVICE)
+            .put("product", Build.PRODUCT)
+            .put("android_version", Build.VERSION.RELEASE)
+            .put("sdk_int", Build.VERSION.SDK_INT)
+            .put("supported_abis", org.json.JSONArray(Build.SUPPORTED_ABIS.toList()))
+        val app = JSONObject()
+            .put("package", context.packageName)
+            .put("version_name", appVersion)
+            .put("version_code", appVersionCode)
+        val manifest = JSONObject()
+            .put("archive_format", "VIRUS_DIAGNOSTICS_ZIP")
+            .put("schema_version", 1)
+            .put("created_at", now)
+            .put("device", device)
+            .put("app", app)
+            .put("privacy", "Prompts and generated assistant responses are not included.")
+        val report = buildString {
+            appendLine("VIRUS DIAGNOSTICS REPORT")
+            appendLine("Created: $now")
+            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
+            appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+            appendLine("Package: ${context.packageName}")
+            appendLine("App version: $appVersion ($appVersionCode)")
+            appendLine("ABIs: ${Build.SUPPORTED_ABIS.joinToString()}")
+            appendLine()
+            appendLine("The detailed event history is stored in inference-journal.txt and inference-journal.jsonl.")
+            appendLine("Prompts and generated responses are intentionally excluded.")
+        }
+        val journalText = read()
+        val journalJsonl = if (jsonFile.exists()) jsonFile.readText(Charsets.UTF_8) else ""
+        val output = ByteArrayOutputStream()
+        ZipOutputStream(output).use { zip ->
+            fun add(name: String, content: String) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(content.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+            add("report.txt", report)
+            add("manifest.json", manifest.toString(2))
+            add("inference-journal.txt", journalText)
+            add("inference-journal.jsonl", journalJsonl)
+            add("README.txt", "VIRUS diagnostics bundle. Attach this ZIP to the support conversation. Do not edit the files before sharing.\n")
+        }
+        return output.toByteArray()
+    }
+
     @Synchronized
     fun clear() {
         if (file.exists()) file.delete()
+        if (jsonFile.exists()) jsonFile.delete()
     }
 }
