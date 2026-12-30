@@ -28,12 +28,12 @@ class InferenceJournal(context: Context) {
     fun appendEvent(event: String, modelName: String, status: String) {
         val now = Date()
         val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(now)
-        fun safe(value: String) = value.replace('\\n', ' ').replace('\\r', ' ')
+        fun safe(value: String) = value.replace('\n', ' ').replace('\r', ' ')
         val snapshot = runCatching { snapshotter.capture(status) }
             .getOrElse { JSONObject().put("snapshot_error", it.message ?: it.javaClass.simpleName) }
-        val record = "[$timestamp] Событие: ${safe(event)}\\n" +
-            "Модель: ${safe(modelName)}\\nДиагностика: ${safe(status)}\\n" +
-            "Снимок: ${snapshot.toString()}\\n---\\n"
+        val record = "[$timestamp] Событие: ${safe(event)}\n" +
+            "Модель: ${safe(modelName)}\nДиагностика: ${safe(status)}\n" +
+            "Снимок: ${snapshot.toString()}\n---\n"
         val jsonEvent = JSONObject()
             .put("timestamp", timestamp)
             .put("event", event)
@@ -47,7 +47,7 @@ class InferenceJournal(context: Context) {
                 stream.fd.sync()
             }
             FileOutputStream(jsonlFile, true).use { stream ->
-                stream.write((jsonEvent.toString() + "\\n").toByteArray(Charsets.UTF_8))
+                stream.write((jsonEvent.toString() + "\n").toByteArray(Charsets.UTF_8))
                 stream.flush()
                 stream.fd.sync()
             }
