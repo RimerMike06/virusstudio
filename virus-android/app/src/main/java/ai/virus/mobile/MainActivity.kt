@@ -1,6 +1,9 @@
 package ai.virus.mobile
 
-import android.app.ActivityManager\nimport android.os.Debug\nimport android.os.Build\nimport android.os.Bundle
+import android.app.ActivityManager
+import android.os.Debug
+import android.os.Build
+import android.os.Bundle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
@@ -64,6 +67,21 @@ class MainActivity : ComponentActivity() {
         core = VirusCore(personality = VirusPersonality.default(), memory = memory)
         modelStore = LocalModelStore(applicationContext)
         inferenceJournal = InferenceJournal(applicationContext)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+                activityManager.getHistoricalProcessExitReasons(packageName, 0, 10).forEach { exit ->
+                    inferenceJournal.appendProcessExit(
+                        exit.timestamp,
+                        exit.reason,
+                        exit.description,
+                        exit.pss,
+                        exit.rss,
+                        exit.importance
+                    )
+                }
+            }.onFailure { android.util.Log.e("VIRUS-JOURNAL", "Не удалось прочитать историю завершения процесса", it) }
+        }
         runCatching { inferenceJournal.recoverInterruptedRun() }
         thermalGuard = ThermalGuard(applicationContext) { reason ->
             runOnUiThread {
@@ -135,7 +153,11 @@ class MainActivity : ComponentActivity() {
                 var lastPersistedStatus = ""
                 var lastHeartbeat = 0L
                 while (sending) {
-                    val current = activeLanguageModel?.diagnosticStatus() ?: "Модель не подключена"
+                    val nativeStatus = activeLanguageModel?.diagnosticStatus() ?: "Модель не подключена"
+                    val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+                    val memoryInfo = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
+                    val processMemory = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
+                    val current = "$nativeStatus · RAM доступно ${memoryInfo.availMem / (1024 * 1024)} МБ · PSS ${processMemory.totalPss} МБ · native heap ${Debug.getNativeHeapAllocatedSize() / (1024 * 1024)} МБ · lowMemory=${memoryInfo.lowMemory}"
                     inferenceStatus = current
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (current != lastPersistedStatus || now - lastHeartbeat >= 5_000L) {
