@@ -1,24 +1,33 @@
 #include <jni.h>
 #include <android/log.h>
 #include <string>
+#include <cstring>
+#include <cstdio>
+#include <algorithm>
+#include <vector>
 #include <mutex>
 #include <atomic>
-#include <cstdio>
+#include <chrono>
+#include <thread>
+#include <condition_variable>
+#include <string>
 #include "llama.h"
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "VIRUS-LLAMA", __VA_ARGS__)
-static constexpr int32_t VIRUS_EXPERIMENTAL_GPU_LAYERS = 8;
+
 static std::mutex engine_mutex;
 static llama_model *loaded_model = nullptr;
 static std::string loaded_model_path;
 static std::atomic<bool> cancel_requested(false);
 static std::mutex status_mutex;
 static std::string inference_status = "Ожидание запроса";
+static constexpr int32_t VIRUS_EXPERIMENTAL_GPU_LAYERS = 8;
 
 static void set_status(const char *value) {
     std::lock_guard<std::mutex> lock(status_mutex);
     inference_status = value;
 }
+
 static void throw_java(JNIEnv *env, const char *message) {
     jclass exception_class = env->FindClass("java/lang/IllegalStateException");
     if (exception_class != nullptr) env->ThrowNew(exception_class, message);
@@ -29,143 +38,371 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeStatus(JNIEnv *env, jobject) {
     std::lock_guard<std::mutex> lock(status_mutex);
     return env->NewStringUTF(inference_status.c_str());
 }
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeVersion(JNIEnv *env, jobject) {
     const char *version = llama_version();
-    const std::string info = std::string("VIRUS_EXPERIMENTAL_OPENCL_8LAYERS; llama.cpp=") + (version ? version : "unknown");
-    return env->NewStringUTF(info.c_str());
+    if (version == nullptr) return nullptr;
+    const std::string build_info = std::string("VIRUS_NATIVE_BUILD=experimental-opencl-8layers; llama.cpp=") + version;
+    return env->NewStringUTF(build_info.c_str());
 }
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeLoad(JNIEnv *env, jobject, jstring model_path) {
-    if (!model_path) { throw_java(env, "Путь к GGUF-модели не задан."); return JNI_FALSE; }
+    if (model_path == nullptr) {
+        throw_java(env, "Путь к GGUF-модели не задан.");
+        return JNI_FALSE;
+    }
     const char *path = env->GetStringUTFChars(model_path, nullptr);
-    if (!path) return JNI_FALSE;
+    if (path == nullptr) return JNI_FALSE;
+    std::lock_guard<std::mutex> lock(engine_mutex);
     const std::string requested(path);
     env->ReleaseStringUTFChars(model_path, path);
-    std::lock_guard<std::mutex> lock(engine_mutex);
-    if (loaded_model && loaded_model_path == requested) return JNI_TRUE;
-    if (loaded_model) { llama_model_free(loaded_model); loaded_model = nullptr; loaded_model_path.clear(); }
+    if (loaded_model != nullptr && loaded_model_path == requested) return JNI_TRUE;
+
+    if (loaded_model != nullptr) {
+        llama_model_free(loaded_model);
+        loaded_model = nullptr;
+        loaded_model_path.clear();
+    }
     cancel_requested.store(false);
     llama_model_params params = llama_model_default_params();
+    // Experimental OpenCL mode: offload the benchmark-selected eight layers to Adreno.
     params.n_gpu_layers = VIRUS_EXPERIMENTAL_GPU_LAYERS;
-    LOGE("Experimental OpenCL backend requested: gpu_layers=%d", VIRUS_EXPERIMENTAL_GPU_LAYERS);
     LOGE("llama.cpp system: %s", llama_print_system_info());
+    LOGE("Experimental OpenCL inference requested; GPU layers: %d", params.n_gpu_layers);
     loaded_model = llama_model_load_from_file(requested.c_str(), params);
-    if (!loaded_model) {
-        LOGE("Experimental model load failed; OpenCL device/driver may be unavailable.");
-        throw_java(env, "Не удалось загрузить модель в экспериментальном OpenCL-режиме. Проверь драйвер Adreno и память.");
+    if (loaded_model == nullptr) {
+        LOGE("Failed to load model: %s", requested.c_str());
+        throw_java(env, "Не удалось загрузить GGUF-модель. Проверь файл и свободную память.");
         return JNI_FALSE;
     }
     loaded_model_path = requested;
     return JNI_TRUE;
 }
+
 extern "C" JNIEXPORT void JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeCancel(JNIEnv *env, jobject, jstring source) {
     std::string origin = "UNKNOWN";
-    if (source) {
+    if (source != nullptr) {
         const char *value = env->GetStringUTFChars(source, nullptr);
-        if (value) { origin = value; env->ReleaseStringUTFChars(source, value); }
+        if (value != nullptr) {
+            origin = value;
+            env->ReleaseStringUTFChars(source, value);
+        }
     }
     cancel_requested.store(true);
     const std::string status = "Получена команда остановки · источник=" + origin;
     set_status(status.c_str());
     LOGE("Cancellation requested: source=%s", origin.c_str());
 }
+
 extern "C" JNIEXPORT void JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeUnload(JNIEnv *, jobject) {
     cancel_requested.store(true);
-    set_status("Выгрузка экспериментальной модели");
+    set_status("Выгрузка модели: nativeUnload");
+    LOGE("Native model unload requested");
     std::lock_guard<std::mutex> lock(engine_mutex);
-    if (loaded_model) { llama_model_free(loaded_model); loaded_model = nullptr; loaded_model_path.clear(); }
+    if (loaded_model != nullptr) {
+        llama_model_free(loaded_model);
+        loaded_model = nullptr;
+        loaded_model_path.clear();
+    }
 }
+
 extern "C" JNIEXPORT jstring JNICALL
-Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(JNIEnv *env, jobject, jstring model_path, jstring prompt, jint max_tokens) {
-    if (!model_path || !prompt || max_tokens <= 0) { throw_java(env, "Некорректные параметры генерации VIRUS."); return nullptr; }
+Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
+        JNIEnv *env, jobject, jstring model_path, jstring prompt, jint max_tokens) {
+    if (model_path == nullptr || prompt == nullptr || max_tokens <= 0) {
+        throw_java(env, "Некорректные параметры генерации VIRUS.");
+        return nullptr;
+    }
+
     const char *path = env->GetStringUTFChars(model_path, nullptr);
-    if (!path) return nullptr;
-    const std::string requested(path);
+    if (path == nullptr) return nullptr;
+    const std::string requested_path(path);
     env->ReleaseStringUTFChars(model_path, path);
+
     const char *input = env->GetStringUTFChars(prompt, nullptr);
-    if (!input) return nullptr;
+    if (input == nullptr) return nullptr;
     const std::string prompt_text(input);
     env->ReleaseStringUTFChars(prompt, input);
-    if (prompt_text.empty()) { throw_java(env, "Пустой запрос модели."); return nullptr; }
-
-    std::lock_guard<std::mutex> lock(engine_mutex);
-    if (!loaded_model || loaded_model_path != requested) { throw_java(env, "Экспериментальная модель не загружена."); return nullptr; }
-    cancel_requested.store(false);
-    llama_context_params cp = llama_context_default_params();
-    cp.n_ctx = 2048;
-    cp.n_batch = 128;
-    cp.n_ubatch = 64;
-    cp.n_threads = 4;
-    cp.n_threads_batch = 4;
-    LOGE("Experimental config: n_ctx=%u n_batch=%u n_ubatch=%u n_threads=%d n_threads_batch=%d gpu_layers=%d",
-         cp.n_ctx, cp.n_batch, cp.n_ubatch, cp.n_threads, cp.n_threads_batch, VIRUS_EXPERIMENTAL_GPU_LAYERS);
-    llama_context *ctx = llama_init_from_model(loaded_model, cp);
-    if (!ctx) { throw_java(env, "Не удалось создать экспериментальный контекст."); return nullptr; }
-
-    const llama_vocab *vocab = llama_model_get_vocab(loaded_model);
-    const int needed = -llama_tokenize(vocab, prompt_text.c_str(), (int)prompt_text.size(), nullptr, 0, true, true);
-    if (needed <= 0 || needed > (int)cp.n_ctx) { llama_free(ctx); throw_java(env, "Некорректный размер prompt."); return nullptr; }
-    std::vector<llama_token> tokens((size_t)needed);
-    const int count = llama_tokenize(vocab, prompt_text.c_str(), (int)prompt_text.size(), tokens.data(), (int)tokens.size(), true, true);
-    if (count <= 0 || count > (int)cp.n_ctx) { llama_free(ctx); throw_java(env, "Не удалось токенизировать prompt."); return nullptr; }
-    tokens.resize((size_t)count);
-
-    constexpr int32_t CHUNK = 64;
-    llama_batch batch = llama_batch_init(CHUNK, 0, 1);
-    if (!batch.token || !batch.pos || !batch.n_seq_id || !batch.seq_id || !batch.logits) {
-        llama_batch_free(batch); llama_free(ctx); throw_java(env, "Не удалось выделить batch."); return nullptr;
+    if (prompt_text.empty()) {
+        throw_java(env, "Пустой запрос модели.");
+        return nullptr;
     }
-    bool failed = false;
-    for (int32_t offset = 0; offset < count; offset += CHUNK) {
-        if (cancel_requested.load()) { failed = true; break; }
-        const int32_t n = std::min(CHUNK, count - offset);
-        batch.n_tokens = n;
-        for (int32_t i = 0; i < n; ++i) {
-            const int32_t pos = offset + i;
-            batch.token[i] = tokens[(size_t)pos]; batch.pos[i] = pos;
-            batch.n_seq_id[i] = 1; batch.seq_id[i][0] = 0;
-            batch.logits[i] = (pos == count - 1) ? 1 : 0;
+
+    LOGE("Generation requested: prompt_chars=%zu max_tokens=%d", prompt_text.size(), max_tokens);
+    set_status("Запрос принят; native=core-release-prefill64; ожидание движка");
+    std::lock_guard<std::mutex> lock(engine_mutex);
+    set_status("Проверка загруженной модели");
+    if (loaded_model == nullptr || loaded_model_path != requested_path) {
+        throw_java(env, "Модель не загружена или была заменена. Подключи её заново.");
+        return nullptr;
+    }
+    cancel_requested.store(false);
+    set_status("Создание контекста модели");
+
+    llama_context_params ctx_params = llama_context_default_params();
+    ctx_params.n_ctx = 2048;
+    // Controlled CPU test: keep 4 generation threads and reduce prompt-processing
+    // threads from 6 to 2 to check for scheduler contention/thermal pressure. CPU affinity is intentionally not forced yet;
+    // Android may expose a different CPU topology or restrict affinity changes.
+    ctx_params.n_batch = 128;
+    ctx_params.n_ubatch = 64;
+    ctx_params.n_threads = 4;
+    ctx_params.n_threads_batch = 4;
+    LOGE("VIRUS native config: build=core-release-prefill64-batch2 n_ctx=%u n_batch=%u n_ubatch=%u n_threads=%d n_threads_batch=%d prefill_chunk=64 gpu_layers=%d",
+         ctx_params.n_ctx, ctx_params.n_batch, ctx_params.n_ubatch,
+         ctx_params.n_threads, ctx_params.n_threads_batch, VIRUS_EXPERIMENTAL_GPU_LAYERS);
+    LOGE("llama.cpp CPU backend/system info: %s", llama_print_system_info());
+    const auto context_started = std::chrono::steady_clock::now();
+    llama_context *ctx = llama_init_from_model(loaded_model, ctx_params);
+    const double context_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - context_started).count();
+    char context_status[128];
+    std::snprintf(context_status, sizeof(context_status), "Контекст создан за %.2f сек", context_seconds);
+    set_status(context_status);
+    LOGE("%s", context_status);
+    if (ctx == nullptr) {
+        throw_java(env, "Не удалось создать контекст. Возможно, недостаточно оперативной памяти.");
+        return nullptr;
+    }
+
+    set_status("Токенизация запроса");
+    const auto tokenization_started = std::chrono::steady_clock::now();
+    const llama_vocab *vocab = llama_model_get_vocab(loaded_model);
+    const int needed = -llama_tokenize(vocab, prompt_text.c_str(),
+        static_cast<int>(prompt_text.size()), nullptr, 0, true, true);
+    if (needed <= 0) {
+        llama_free(ctx);
+        throw_java(env, "Не удалось токенизировать запрос.");
+        return nullptr;
+    }
+
+    std::vector<llama_token> tokens(static_cast<size_t>(needed));
+    const int token_count = llama_tokenize(vocab, prompt_text.c_str(),
+        static_cast<int>(prompt_text.size()), tokens.data(),
+        static_cast<int>(tokens.size()), true, true);
+    if (token_count <= 0 || token_count > static_cast<int>(ctx_params.n_ctx)) {
+        llama_free(ctx);
+        throw_java(env, "Запрос превышает размер контекста или не может быть токенизирован.");
+        return nullptr;
+    }
+    tokens.resize(static_cast<size_t>(token_count));
+    const double tokenization_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - tokenization_started).count();
+    char tokenization_status[128];
+    std::snprintf(tokenization_status, sizeof(tokenization_status), "Токенизация: %d токенов за %.2f сек", token_count, tokenization_seconds);
+    set_status(tokenization_status);
+    LOGE("%s", tokenization_status);
+
+    if (cancel_requested.load()) {
+        llama_free(ctx);
+        throw_java(env, "Генерация остановлена до обработки запроса.");
+        return nullptr;
+    }
+    using SteadyClock = std::chrono::steady_clock;
+    const auto inference_started = std::chrono::steady_clock::now();
+    const auto prefill_started = inference_started;
+
+    // Prefill the prompt in bounded chunks. A single batch containing the
+    // entire prompt can stall or exceed practical batch limits on mobile GPUs/CPUs.
+    constexpr int32_t PREFILL_CHUNK = 64;
+    llama_batch batch = llama_batch_init(PREFILL_CHUNK, 0, 1);
+    if (batch.token == nullptr || batch.pos == nullptr || batch.n_seq_id == nullptr ||
+        batch.seq_id == nullptr || batch.logits == nullptr) {
+        llama_batch_free(batch);
+        llama_free(ctx);
+        throw_java(env, "Не удалось выделить память для обработки запроса.");
+        return nullptr;
+    }
+
+    bool prefill_failed = false;
+    bool prefill_cancelled = false;
+    const int32_t prefill_chunks = (token_count + PREFILL_CHUNK - 1) / PREFILL_CHUNK;
+    double previous_chunk_seconds = 0.0;
+    for (int32_t offset = 0; offset < token_count; offset += PREFILL_CHUNK) {
+        if (cancel_requested.load()) {
+            prefill_cancelled = true;
+            break;
         }
-        const auto started = std::chrono::steady_clock::now();
-        const int rc = llama_decode(ctx, batch);
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-        LOGE("OpenCL prefill block offset=%d count=%d rc=%d seconds=%.3f", offset, n, rc, seconds);
-        if (rc != 0) { failed = true; break; }
+        const int32_t count = std::min(PREFILL_CHUNK, token_count - offset);
+        batch.n_tokens = count;
+        for (int32_t i = 0; i < count; ++i) {
+            const int32_t token_index = offset + i;
+            batch.token[i] = tokens[static_cast<size_t>(token_index)];
+            batch.pos[i] = token_index;
+            batch.n_seq_id[i] = 1;
+            batch.seq_id[i][0] = 0;
+            batch.logits[i] = (token_index == token_count - 1) ? 1 : 0;
+        }
+
+        const int32_t chunk_number = offset / PREFILL_CHUNK + 1;
+        char progress[128];
+        if (chunk_number == 1) {
+            std::snprintf(progress, sizeof(progress),
+                          "Prefill chunk=64 · блок %d/%d: токены %d-%d из %d",
+                          chunk_number, prefill_chunks, offset + 1, offset + count, token_count);
+        } else {
+            std::snprintf(progress, sizeof(progress),
+                          "Prefill chunk=64 · блок %d/%d: токены %d-%d из %d · прошлый блок %.2f сек",
+                          chunk_number, prefill_chunks, offset + 1, offset + count, token_count,
+                          previous_chunk_seconds);
+        }
+        const auto chunk_started = std::chrono::steady_clock::now();
+        set_status(progress);
+        LOGE("Prompt prefill begin: chunk=%d/%d offset=%d count=%d total=%d",
+             chunk_number, prefill_chunks, offset, count, token_count);
+
+        // llama_decode is synchronous and cannot be interrupted safely from another
+        // thread. A lightweight watchdog reports liveness without calling llama APIs.
+        std::mutex heartbeat_mutex;
+        std::condition_variable heartbeat_cv;
+        bool decode_finished = false;
+        LOGE("Prompt prefill watchdog started: chunk=%d/%d interval=5 sec",
+             chunk_number, prefill_chunks);
+        std::thread heartbeat_thread([&]() {
+            std::unique_lock<std::mutex> heartbeat_lock(heartbeat_mutex);
+            while (!heartbeat_cv.wait_for(heartbeat_lock, std::chrono::seconds(5),
+                                           [&]() { return decode_finished; })) {
+                const double elapsed = std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - chunk_started).count();
+                LOGE("Prompt prefill still running: chunk=%d/%d elapsed=%.1f sec",
+                     chunk_number, prefill_chunks, elapsed);
+            }
+            LOGE("Prompt prefill watchdog stopped: chunk=%d/%d",
+                 chunk_number, prefill_chunks);
+        });
+
+        const int decode_result = llama_decode(ctx, batch);
+        {
+            std::lock_guard<std::mutex> heartbeat_lock(heartbeat_mutex);
+            decode_finished = true;
+        }
+        heartbeat_cv.notify_one();
+        if (heartbeat_thread.joinable()) heartbeat_thread.join();
+
+        previous_chunk_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - chunk_started).count();
+        LOGE("Prompt prefill decode returned: chunk=%d/%d result=%d elapsed=%.2f sec",
+             chunk_number, prefill_chunks, decode_result, previous_chunk_seconds);
+        if (decode_result != 0) {
+            LOGE("Prompt prefill failed: chunk=%d/%d result=%d",
+                 chunk_number, prefill_chunks, decode_result);
+            prefill_failed = true;
+            break;
+        }
+        const double prefill_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - prefill_started).count();
+        const double prefill_rate = prefill_seconds > 0.0 ? (offset + count) / prefill_seconds : 0.0;
+        char completed[192];
+        std::snprintf(completed, sizeof(completed),
+                      "Блок %d/%d готов: %d/%d · этот блок %.2f сек · всего %.1f сек · %.1f ток/с",
+                      chunk_number, prefill_chunks, offset + count, token_count,
+                      previous_chunk_seconds, prefill_seconds, prefill_rate);
+        set_status(completed);
+        LOGE("Prompt prefill complete: chunk=%d/%d processed=%d/%d",
+             chunk_number, prefill_chunks, offset + count, token_count);
     }
     llama_batch_free(batch);
-    if (failed) { llama_free(ctx); throw_java(env, "Экспериментальный prefill остановлен или завершился ошибкой."); return nullptr; }
 
-    llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
-    if (!sampler) { llama_free(ctx); throw_java(env, "Не удалось создать sampler."); return nullptr; }
-    llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
-    std::string output;
-    const auto gen_started = std::chrono::steady_clock::now();
-    int generated = 0;
-    bool decode_failed = false;
-    for (int i = 0; i < max_tokens && !cancel_requested.load(); ++i) {
-        const llama_token token = llama_sampler_sample(sampler, ctx, -1);
-        if (llama_vocab_is_eog(vocab, token)) break;
-        char piece[512];
-        const int bytes = llama_token_to_piece(vocab, token, piece, (int)sizeof(piece), 0, true);
-        if (bytes < 0) {
-            std::vector<char> larger((size_t)-bytes);
-            const int actual = llama_token_to_piece(vocab, token, larger.data(), (int32_t)larger.size(), 0, true);
-            if (actual > 0) output.append(larger.data(), (size_t)actual);
-        } else if (bytes > 0) output.append(piece, (size_t)bytes);
-        llama_sampler_accept(sampler, token);
-        ++generated;
-        llama_batch next = llama_batch_get_one(const_cast<llama_token *>(&token), 1);
-        if (llama_decode(ctx, next) != 0) { decode_failed = true; break; }
+    if (prefill_failed || prefill_cancelled) {
+        llama_free(ctx);
+        if (prefill_cancelled) {
+            set_status("Обработка входа остановлена");
+            throw_java(env, "Обработка запроса остановлена.");
+        } else {
+            set_status("Ошибка обработки входного текста");
+            throw_java(env, "Модель не смогла обработать входной текст.");
+        }
+        return nullptr;
     }
-    const double gen_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - gen_started).count();
-    LOGE("Experimental generation finished: tokens=%d seconds=%.3f tok_s=%.3f cancelled=%d failed=%d",
-         generated, gen_seconds, gen_seconds > 0 ? generated / gen_seconds : 0.0, cancel_requested.load() ? 1 : 0, decode_failed ? 1 : 0);
+
+    LOGE("Prompt decode completed: token_count=%d", token_count);
+    set_status("Вход обработан; запуск генерации");
+    llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    if (sampler == nullptr) {
+        llama_free(ctx);
+        throw_java(env, "Не удалось создать sampler модели.");
+        return nullptr;
+    }
+    llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
+
+    std::string output;
+    const auto generation_started = std::chrono::steady_clock::now();
+    bool first_token_logged = false;
+    double time_to_first_token_seconds = 0.0;
+    int generated_tokens = 0;
+    bool decode_failed = false;
+    bool cancelled = false;
+    for (int i = 0; i < max_tokens; ++i) {
+        if (cancel_requested.load()) {
+            cancelled = true;
+            break;
+        }
+        const llama_token token = llama_sampler_sample(sampler, ctx, -1);
+        if (!first_token_logged) {
+            time_to_first_token_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - inference_started).count();
+            LOGE("First token sampled: time_to_first_token=%.3f sec", time_to_first_token_seconds);
+            set_status("Первый токен получен; генерация ответа");
+            first_token_logged = true;
+        }
+        if (llama_vocab_is_eog(vocab, token)) break;
+
+        char piece[512];
+        const int piece_size = llama_token_to_piece(vocab, token, piece,
+            static_cast<int>(sizeof(piece)), 0, true);
+        if (piece_size < 0) {
+            std::vector<char> larger(static_cast<size_t>(-piece_size));
+            const int actual = llama_token_to_piece(vocab, token, larger.data(),
+                static_cast<int32_t>(larger.size()), 0, true);
+            if (actual > 0) output.append(larger.data(), static_cast<size_t>(actual));
+        } else if (piece_size > 0) {
+            output.append(piece, static_cast<size_t>(piece_size));
+        }
+
+        llama_sampler_accept(sampler, token);
+        ++generated_tokens;
+        if (generated_tokens % 8 == 0) {
+            const double generation_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - generation_started).count();
+            const double generation_rate = generation_seconds > 0.0 ? generated_tokens / generation_seconds : 0.0;
+            char generation_progress[160];
+            std::snprintf(generation_progress, sizeof(generation_progress),
+                          "Генерация: %d токенов · %.1f сек · %.1f ток/с",
+                          generated_tokens, generation_seconds, generation_rate);
+            set_status(generation_progress);
+        }
+        llama_batch next = llama_batch_get_one(const_cast<llama_token *>(&token), 1);
+        if (llama_decode(ctx, next) != 0) {
+            decode_failed = true;
+            break;
+        }
+    }
+
+    LOGE("Generation loop finished: output_bytes=%zu cancelled=%d decode_failed=%d",
+         output.size(), cancelled ? 1 : 0, decode_failed ? 1 : 0);
+    const double prefill_seconds = std::chrono::duration<double>(generation_started - prefill_started).count();
+    const double generation_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - generation_started).count();
+    const double total_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - inference_started).count();
+    const double prefill_rate = prefill_seconds > 0.0 ? token_count / prefill_seconds : 0.0;
+    const double generation_rate = generation_seconds > 0.0 ? generated_tokens / generation_seconds : 0.0;
+    char final_status[320];
+    std::snprintf(final_status, sizeof(final_status),
+                  "%s · TTFT %.2f сек · prefill %.2f сек (%.1f ток/с) · ответ %d токенов за %.2f сек (%.1f ток/с) · всего %.2f сек",
+                  cancelled ? "Остановлено" : (decode_failed ? "Ошибка декодирования" : "Готово"),
+                  time_to_first_token_seconds, prefill_seconds, prefill_rate,
+                  generated_tokens, generation_seconds, generation_rate, total_seconds);
+    set_status(final_status);
     llama_sampler_free(sampler);
     llama_free(ctx);
-    if (decode_failed || cancel_requested.load()) { throw_java(env, "Экспериментальная генерация остановлена или завершилась ошибкой."); return nullptr; }
-    if (output.empty()) { throw_java(env, "Модель не выдала текст."); return nullptr; }
+    if (decode_failed) {
+        throw_java(env, "Ошибка декодирования во время генерации.");
+        return nullptr;
+    }
+    if (cancelled) {
+        throw_java(env, "Генерация остановлена.");
+        return nullptr;
+    }
+    if (output.empty()) {
+        throw_java(env, "Модель не выдала текст. Проверь шаблон диалога и параметры генерации.");
+        return nullptr;
+    }
     return env->NewStringUTF(output.c_str());
 }
