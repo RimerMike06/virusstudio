@@ -8,6 +8,8 @@
 #include <mutex>
 #include <atomic>
 #include <chrono>
+#include <thread>
+#include <condition_variable>
 #include <string>
 #include "llama.h"
 
@@ -249,14 +251,40 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         set_status(progress);
         LOGE("Prompt prefill begin: chunk=%d/%d offset=%d count=%d total=%d",
              chunk_number, prefill_chunks, offset, count, token_count);
+
+        // llama_decode is synchronous and cannot be interrupted safely from another
+        // thread. A lightweight watchdog reports liveness without calling llama APIs.
+        std::mutex heartbeat_mutex;
+        std::condition_variable heartbeat_cv;
+        bool decode_finished = false;
+        std::thread heartbeat_thread([&]() {
+            std::unique_lock<std::mutex> heartbeat_lock(heartbeat_mutex);
+            while (!heartbeat_cv.wait_for(heartbeat_lock, std::chrono::seconds(5),
+                                           [&]() { return decode_finished; })) {
+                const double elapsed = std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - chunk_started).count();
+                LOGE("Prompt prefill still running: chunk=%d/%d elapsed=%.1f sec",
+                     chunk_number, prefill_chunks, elapsed);
+            }
+        });
+
         const int decode_result = llama_decode(ctx, batch);
+        {
+            std::lock_guard<std::mutex> heartbeat_lock(heartbeat_mutex);
+            decode_finished = true;
+        }
+        heartbeat_cv.notify_one();
+        if (heartbeat_thread.joinable()) heartbeat_thread.join();
+
+        previous_chunk_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - chunk_started).count();
+        LOGE("Prompt prefill decode returned: chunk=%d/%d result=%d elapsed=%.2f sec",
+             chunk_number, prefill_chunks, decode_result, previous_chunk_seconds);
         if (decode_result != 0) {
             LOGE("Prompt prefill failed: chunk=%d/%d result=%d",
                  chunk_number, prefill_chunks, decode_result);
             prefill_failed = true;
             break;
         }
-        previous_chunk_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - chunk_started).count();
         const double prefill_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - prefill_started).count();
         const double prefill_rate = prefill_seconds > 0.0 ? (offset + count) / prefill_seconds : 0.0;
         char completed[192];
