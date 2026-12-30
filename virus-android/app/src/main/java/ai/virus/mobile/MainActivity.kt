@@ -1,6 +1,9 @@
 package ai.virus.mobile
 
 import android.app.ActivityManager
+import android.os.BatteryManager
+import android.os.PowerManager
+import android.content.IntentFilter
 import android.os.Debug
 import android.os.Build
 import android.os.Bundle
@@ -157,7 +160,12 @@ class MainActivity : ComponentActivity() {
                     val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
                     val memoryInfo = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
                     val processMemory = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
-                    val current = "$nativeStatus · RAM доступно ${memoryInfo.availMem / (1024 * 1024)} МБ · PSS ${processMemory.totalPss} МБ · native heap ${Debug.getNativeHeapAllocatedSize() / (1024 * 1024)} МБ · lowMemory=${memoryInfo.lowMemory}"
+                    val batteryStatus = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                    val batteryTempTenths = batteryStatus?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+                    val batteryTemp = if (batteryTempTenths >= 0) "${batteryTempTenths / 10f} °C" else "н/д"
+                    val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+                    val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) powerManager.currentThermalStatus else -1
+                    val current = "$nativeStatus · RAM доступно ${memoryInfo.availMem / (1024 * 1024)} МБ · PSS ${processMemory.totalPss} МБ · native heap ${Debug.getNativeHeapAllocatedSize() / (1024 * 1024)} МБ · батарея $batteryTemp · thermalStatus=$thermalStatus · lowMemory=${memoryInfo.lowMemory}"
                     inferenceStatus = current
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (current != lastPersistedStatus || now - lastHeartbeat >= 5_000L) {
