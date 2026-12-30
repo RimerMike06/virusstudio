@@ -19,7 +19,7 @@ import java.util.Locale
  * Unsupported or restricted metrics are represented as N/A with a reason.
  */
 class DiagnosticsSnapshot(private val context: Context) {
-    private val cpuPrevious = readCpuCounters()
+    private val cpuPrevious: MutableMap<String, LongArray> = readCpuCounters().toMutableMap()
 
     fun capture(nativeStatus: String = "N/A"): JSONObject {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
