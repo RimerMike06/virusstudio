@@ -144,6 +144,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     // 6 prompt-processing threads. CPU affinity is intentionally not forced yet;
     // Android may expose a different CPU topology or restrict affinity changes.
     ctx_params.n_batch = 128;
+    ctx_params.n_ubatch = 64;
     ctx_params.n_threads = 4;
     ctx_params.n_threads_batch = 6;
     LOGE("Creating inference context: n_ctx=%u n_batch=%u n_threads=%d n_threads_batch=%d",
@@ -198,7 +199,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
     // Prefill the prompt in bounded chunks. A single batch containing the
     // entire prompt can stall or exceed practical batch limits on mobile GPUs/CPUs.
-    constexpr int32_t PREFILL_CHUNK = 16;
+    constexpr int32_t PREFILL_CHUNK = 64;
     llama_batch batch = llama_batch_init(PREFILL_CHUNK, 0, 1);
     if (batch.token == nullptr || batch.pos == nullptr || batch.n_seq_id == nullptr ||
         batch.seq_id == nullptr || batch.logits == nullptr) {
