@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
             var selectedGender by remember { mutableStateOf(VoiceGender.FEMALE) }
             var voiceSelectionStatus by remember { mutableStateOf("Проверка доступных русских голосов…") }
             var nativeModuleStatus by remember { mutableStateOf("Проверка нативного движка…") }
+            var voiceModuleStatus by remember { mutableStateOf("Голосовой модуль инициализируется…") }
             var openClModuleStatus by remember { mutableStateOf("Ожидание проверки нативного движка") }
             var cpuModuleStatus by remember { mutableStateOf("CPU backend включён в llama.cpp; резервный запуск пока не проверен") }
             var thermalModuleStatus by remember { mutableStateOf("Термоконтроль запускается…") }
@@ -226,6 +227,7 @@ class MainActivity : ComponentActivity() {
                         Text("Нативный движок: $nativeModuleStatus", style = MaterialTheme.typography.bodySmall)
                         Text("GPU / OpenCL: $openClModuleStatus", style = MaterialTheme.typography.bodySmall)
                         Text("CPU: $cpuModuleStatus", style = MaterialTheme.typography.bodySmall)
+                        Text("Голос: $voiceModuleStatus", style = MaterialTheme.typography.bodySmall)
                         Text("Термоконтроль: $thermalModuleStatus", style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = {
