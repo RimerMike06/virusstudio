@@ -133,9 +133,9 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     ctx_params.n_threads_batch = 3;
     LOGE("Creating inference context: n_ctx=%u n_batch=%u n_threads=%d n_threads_batch=%d",
          ctx_params.n_ctx, ctx_params.n_batch, ctx_params.n_threads, ctx_params.n_threads_batch);
-    const auto context_started = SteadyClock::now();
+    const auto context_started = std::chrono::steady_clock::now();
     llama_context *ctx = llama_init_from_model(loaded_model, ctx_params);
-    const double context_seconds = std::chrono::duration<double>(SteadyClock::now() - context_started).count();
+    const double context_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - context_started).count();
     char context_status[128];
     std::snprintf(context_status, sizeof(context_status), "Контекст создан за %.2f сек", context_seconds);
     set_status(context_status);
@@ -146,7 +146,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     }
 
     set_status("Токенизация запроса");
-    const auto tokenization_started = SteadyClock::now();
+    const auto tokenization_started = std::chrono::steady_clock::now();
     const llama_vocab *vocab = llama_model_get_vocab(loaded_model);
     const int needed = -llama_tokenize(vocab, prompt_text.c_str(),
         static_cast<int>(prompt_text.size()), nullptr, 0, true, true);
@@ -166,7 +166,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         return nullptr;
     }
     tokens.resize(static_cast<size_t>(token_count));
-    const double tokenization_seconds = std::chrono::duration<double>(SteadyClock::now() - tokenization_started).count();
+    const double tokenization_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - tokenization_started).count();
     char tokenization_status[128];
     std::snprintf(tokenization_status, sizeof(tokenization_status), "Токенизация: %d токенов за %.2f сек", token_count, tokenization_seconds);
     set_status(tokenization_status);
@@ -178,7 +178,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         return nullptr;
     }
     using SteadyClock = std::chrono::steady_clock;
-    const auto inference_started = SteadyClock::now();
+    const auto inference_started = std::chrono::steady_clock::now();
     const auto prefill_started = inference_started;
 
     // Prefill the prompt in bounded chunks. A single batch containing the
@@ -225,7 +225,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
                           chunk_number, prefill_chunks, offset + 1, offset + count, token_count,
                           previous_chunk_seconds);
         }
-        const auto chunk_started = SteadyClock::now();
+        const auto chunk_started = std::chrono::steady_clock::now();
         set_status(progress);
         LOGE("Prompt prefill begin: chunk=%d/%d offset=%d count=%d total=%d",
              chunk_number, prefill_chunks, offset, count, token_count);
@@ -236,8 +236,8 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
             prefill_failed = true;
             break;
         }
-        previous_chunk_seconds = std::chrono::duration<double>(SteadyClock::now() - chunk_started).count();
-        const double prefill_seconds = std::chrono::duration<double>(SteadyClock::now() - prefill_started).count();
+        previous_chunk_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - chunk_started).count();
+        const double prefill_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - prefill_started).count();
         const double prefill_rate = prefill_seconds > 0.0 ? (offset + count) / prefill_seconds : 0.0;
         char completed[192];
         std::snprintf(completed, sizeof(completed),
@@ -273,7 +273,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
 
     std::string output;
-    const auto generation_started = SteadyClock::now();
+    const auto generation_started = std::chrono::steady_clock::now();
     bool first_token_logged = false;
     double time_to_first_token_seconds = 0.0;
     int generated_tokens = 0;
@@ -286,7 +286,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         }
         const llama_token token = llama_sampler_sample(sampler, ctx, -1);
         if (!first_token_logged) {
-            time_to_first_token_seconds = std::chrono::duration<double>(SteadyClock::now() - inference_started).count();
+            time_to_first_token_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - inference_started).count();
             LOGE("First token sampled: time_to_first_token=%.3f sec", time_to_first_token_seconds);
             set_status("Первый токен получен; генерация ответа");
             first_token_logged = true;
@@ -308,7 +308,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         llama_sampler_accept(sampler, token);
         ++generated_tokens;
         if (generated_tokens % 8 == 0) {
-            const double generation_seconds = std::chrono::duration<double>(SteadyClock::now() - generation_started).count();
+            const double generation_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - generation_started).count();
             const double generation_rate = generation_seconds > 0.0 ? generated_tokens / generation_seconds : 0.0;
             char generation_progress[160];
             std::snprintf(generation_progress, sizeof(generation_progress),
@@ -326,8 +326,8 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     LOGE("Generation loop finished: output_bytes=%zu cancelled=%d decode_failed=%d",
          output.size(), cancelled ? 1 : 0, decode_failed ? 1 : 0);
     const double prefill_seconds = std::chrono::duration<double>(generation_started - prefill_started).count();
-    const double generation_seconds = std::chrono::duration<double>(SteadyClock::now() - generation_started).count();
-    const double total_seconds = std::chrono::duration<double>(SteadyClock::now() - inference_started).count();
+    const double generation_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - generation_started).count();
+    const double total_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - inference_started).count();
     const double prefill_rate = prefill_seconds > 0.0 ? token_count / prefill_seconds : 0.0;
     const double generation_rate = generation_seconds > 0.0 ? generated_tokens / generation_seconds : 0.0;
     char final_status[320];
