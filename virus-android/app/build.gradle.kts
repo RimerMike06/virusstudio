@@ -14,8 +14,8 @@ android {
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { cppFlags += listOf("-std=c++17") } }
         applicationId = "ai.virus.mobile"
-        // Vulkan 1.1 entry points used by the ggml Vulkan backend are available
-        // from Android 10 (API 29). Keep the native library's minimum aligned.
+        applicationIdSuffix = ".opencltest"
+        versionNameSuffix = "-opencl8"
         minSdk = 29
         targetSdk = 35
         versionCode = 1
@@ -23,14 +23,8 @@ android {
     }
 
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
-
     buildFeatures { compose = true }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }
 
@@ -42,12 +36,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     kapt("androidx.room:room-compiler:2.6.1")
-
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
-
 kapt { correctErrorTypes = true }
