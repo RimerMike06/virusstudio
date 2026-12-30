@@ -113,6 +113,26 @@ class MainActivity : ComponentActivity() {
             val voice = remember {
                 VirusVoice(applicationContext) { ready -> voiceReady = ready }
             }
+            val diagnosticsZipSaver = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("application/zip")
+            ) { uri ->
+                if (uri != null) {
+                    lifecycleScope.launch {
+                        try {
+                            val archive = withContext(Dispatchers.IO) { inferenceJournal.createZipArchive() }
+                            withContext(Dispatchers.IO) {
+                                contentResolver.openOutputStream(uri)?.use { it.write(archive) }
+                                    ?: error("Не удалось открыть файл для записи")
+                            }
+                            journalStatus = "ZIP-архив сохранён (${archive.size / 1024} КБ). Прикрепи его к сообщению."
+                        } catch (error: Exception) {
+                            journalStatus = "Не удалось сохранить ZIP: ${error.message ?: error.javaClass.simpleName}"
+                            android.util.Log.e("VIRUS-JOURNAL", "ZIP export failed", error)
+                        }
+                    }
+                }
+            }
+
             val modelPicker = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocument()
             ) { uri ->
@@ -198,6 +218,9 @@ class MainActivity : ComponentActivity() {
                         Text(chatStatus, style = MaterialTheme.typography.bodySmall)
                         Text("ДИАГНОСТИКА: $inferenceStatus", style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                diagnosticsZipSaver.launch("virus-diagnostics-${System.currentTimeMillis()}.zip")
+                            }) { Text("Сохранить ZIP") }
                             TextButton(onClick = {
                                 val report = inferenceJournal.read()
                                 if (report.isBlank()) {
