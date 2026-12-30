@@ -41,8 +41,9 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeStatus(JNIEnv *env, jobject) {
 extern "C" JNIEXPORT jstring JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeVersion(JNIEnv *env, jobject) {
     const char *version = llama_version();
+    // Diagnostics 2.0 records the exact native build and backend configuration.
     if (version == nullptr) return nullptr;
-    const std::string build_info = std::string("VIRUS_NATIVE_BUILD=core-release-prefill64-batch2; llama.cpp=") + version;
+    const std::string build_info = std::string("VIRUS_NATIVE_BUILD=core-release-prefill64-batch2; backend=CPU; gpu_layers=0; n_ctx=2048; n_batch=128; n_ubatch=64; n_threads=4; n_threads_batch=2; prefill_chunk=64; llama.cpp=") + version;
     return env->NewStringUTF(build_info.c_str());
 }
 
@@ -267,6 +268,11 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
                     std::chrono::steady_clock::now() - chunk_started).count();
                 LOGE("Prompt prefill still running: chunk=%d/%d elapsed=%.1f sec",
                      chunk_number, prefill_chunks, elapsed);
+                char heartbeat_status[192];
+                std::snprintf(heartbeat_status, sizeof(heartbeat_status),
+                              "WATCHDOG heartbeat · prefill chunk %d/%d · elapsed %.1f sec",
+                              chunk_number, prefill_chunks, elapsed);
+                set_status(heartbeat_status);
             }
             LOGE("Prompt prefill watchdog stopped: chunk=%d/%d",
                  chunk_number, prefill_chunks);
