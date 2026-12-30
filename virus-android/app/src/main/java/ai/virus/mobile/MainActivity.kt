@@ -231,8 +231,8 @@ class MainActivity : ComponentActivity() {
                                             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                                                 .putExtra(Intent.EXTRA_SUBJECT, "VIRUS Diagnostics 2.0 TXT")
                                                 .putExtra(Intent.EXTRA_STREAM, uri)
-                                                .setClipData(ClipData.newUri(contentResolver, "VIRUS Diagnostics TXT", uri))
-                                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            send.clipData = ClipData.newUri(contentResolver, "VIRUS Diagnostics TXT", uri)
+                                            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                             startActivity(Intent.createChooser(send, "Отправить TXT-отчёт"))
                                         }
                                     } catch (error: Exception) {
@@ -251,8 +251,8 @@ class MainActivity : ComponentActivity() {
                                         val send = Intent(Intent.ACTION_SEND).setType("application/json")
                                             .putExtra(Intent.EXTRA_SUBJECT, "VIRUS Diagnostics 2.0 JSON")
                                             .putExtra(Intent.EXTRA_STREAM, uri)
-                                            .setClipData(ClipData.newUri(contentResolver, "VIRUS Diagnostics JSON", uri))
-                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        send.clipData = ClipData.newUri(contentResolver, "VIRUS Diagnostics JSON", uri)
+                                        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                         startActivity(Intent.createChooser(send, "Отправить JSON-отчёт"))
                                     } catch (error: Exception) {
                                         android.util.Log.e("VIRUS-SHARE", "JSON report sharing failed", error)
