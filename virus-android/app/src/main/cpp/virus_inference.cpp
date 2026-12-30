@@ -42,7 +42,7 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeVersion(JNIEnv *env, jobject) {
     const char *version = llama_version();
     if (version == nullptr) return nullptr;
-    const std::string build_info = std::string("VIRUS_NATIVE_BUILD=core-release-prefill64; llama.cpp=") + version;
+    const std::string build_info = std::string("VIRUS_NATIVE_BUILD=core-release-prefill64-batch2; llama.cpp=") + version;
     return env->NewStringUTF(build_info.c_str());
 }
 
@@ -144,14 +144,14 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
     llama_context_params ctx_params = llama_context_default_params();
     ctx_params.n_ctx = 2048;
-    // First measured candidate for Snapdragon 8 Elite: 4 generation threads,
-    // 6 prompt-processing threads. CPU affinity is intentionally not forced yet;
+    // Controlled CPU test: keep 4 generation threads and reduce prompt-processing
+    // threads from 6 to 2 to check for scheduler contention/thermal pressure. CPU affinity is intentionally not forced yet;
     // Android may expose a different CPU topology or restrict affinity changes.
     ctx_params.n_batch = 128;
     ctx_params.n_ubatch = 64;
     ctx_params.n_threads = 4;
-    ctx_params.n_threads_batch = 6;
-    LOGE("VIRUS native config: build=core-release-prefill64 n_ctx=%u n_batch=%u n_ubatch=%u n_threads=%d n_threads_batch=%d prefill_chunk=64 gpu_layers=%d",
+    ctx_params.n_threads_batch = 2;
+    LOGE("VIRUS native config: build=core-release-prefill64-batch2 n_ctx=%u n_batch=%u n_ubatch=%u n_threads=%d n_threads_batch=%d prefill_chunk=64 gpu_layers=%d",
          ctx_params.n_ctx, ctx_params.n_batch, ctx_params.n_ubatch,
          ctx_params.n_threads, ctx_params.n_threads_batch, 0);
     LOGE("llama.cpp CPU backend/system info: %s", llama_print_system_info());
