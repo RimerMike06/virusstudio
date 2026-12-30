@@ -1,5 +1,5 @@
 name: VIRUS Android build
-# Build current branch head with crash-resilient journal and native timing diagnostics.
+# Build current branch head with process-exit and memory diagnostics for inference.
 
 on:
   pull_request:
