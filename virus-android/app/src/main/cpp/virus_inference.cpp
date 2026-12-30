@@ -145,14 +145,13 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
     llama_context_params ctx_params = llama_context_default_params();
     ctx_params.n_ctx = 2048;
-    // Controlled CPU test: keep 4 generation threads and reduce prompt-processing
-    // threads from 6 to 2 to check for scheduler contention/thermal pressure. CPU affinity is intentionally not forced yet;
-    // Android may expose a different CPU topology or restrict affinity changes.
+    // Match the Termux benchmark's CPU thread count; GPU offload remains limited to 8 layers.
+    // No CPU affinity is forced; Android retains control of scheduling.
     ctx_params.n_batch = 128;
     ctx_params.n_ubatch = 64;
     ctx_params.n_threads = 4;
     ctx_params.n_threads_batch = 4;
-    LOGE("VIRUS native config: build=core-release-prefill64-batch2 n_ctx=%u n_batch=%u n_ubatch=%u n_threads=%d n_threads_batch=%d prefill_chunk=64 gpu_layers=%d",
+    LOGE("VIRUS native config: build=experimental-opencl-8layers n_ctx=%u n_batch=%u n_ubatch=%u n_threads=%d n_threads_batch=%d prefill_chunk=64 gpu_layers=%d",
          ctx_params.n_ctx, ctx_params.n_batch, ctx_params.n_ubatch,
          ctx_params.n_threads, ctx_params.n_threads_batch, VIRUS_EXPERIMENTAL_GPU_LAYERS);
     LOGE("llama.cpp CPU backend/system info: %s", llama_print_system_info());
