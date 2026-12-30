@@ -11,6 +11,9 @@ import android.os.Bundle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
+import android.net.Uri
+import java.io.File
+import androidx.core.content.FileProvider
 import ai.virus.mobile.core.ConversationMessage
 import ai.virus.mobile.core.RoomConversationMemory
 import ai.virus.mobile.core.VirusCore
@@ -216,20 +219,46 @@ class MainActivity : ComponentActivity() {
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = {
-                                val report = inferenceJournal.read()
-                                if (report.isNotBlank()) {
-                                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                                        .putExtra(Intent.EXTRA_SUBJECT, "VIRUS Diagnostics 2.0 TXT")
-                                        .putExtra(Intent.EXTRA_TEXT, report)
-                                    startActivity(Intent.createChooser(send, "Отправить TXT-отчёт"))
-                                } else journalStatus = "Пока нет записей диагностики."
+                                lifecycleScope.launch {
+                                    try {
+                                        val report = withContext(Dispatchers.IO) { inferenceJournal.read() }
+                                        if (report.isBlank()) {
+                                            journalStatus = "Пока нет записей диагностики."
+                                        } else {
+                                            val uri = withContext(Dispatchers.IO) {
+                                                writeShareReport("virus-diagnostics.txt", "text/plain", report)
+                                            }
+                                            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                                .putExtra(Intent.EXTRA_SUBJECT, "VIRUS Diagnostics 2.0 TXT")
+                                                .putExtra(Intent.EXTRA_STREAM, uri)
+                                            send.clipData = ClipData.newUri(contentResolver, "VIRUS Diagnostics TXT", uri)
+                                            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            startActivity(Intent.createChooser(send, "Отправить TXT-отчёт"))
+                                        }
+                                    } catch (error: Exception) {
+                                        android.util.Log.e("VIRUS-SHARE", "TXT report sharing failed", error)
+                                        journalStatus = "Не удалось подготовить TXT: ${error.message ?: error.javaClass.simpleName}"
+                                    }
+                                }
                             }) { Text("Поделиться TXT") }
                             TextButton(onClick = {
-                                val report = inferenceJournal.readJsonReport()
-                                val send = Intent(Intent.ACTION_SEND).setType("application/json")
-                                    .putExtra(Intent.EXTRA_SUBJECT, "VIRUS Diagnostics 2.0 JSON")
-                                    .putExtra(Intent.EXTRA_TEXT, report)
-                                startActivity(Intent.createChooser(send, "Отправить JSON-отчёт"))
+                                lifecycleScope.launch {
+                                    try {
+                                        val report = withContext(Dispatchers.IO) { inferenceJournal.readJsonReport() }
+                                        val uri = withContext(Dispatchers.IO) {
+                                            writeShareReport("virus-diagnostics.json", "application/json", report)
+                                        }
+                                        val send = Intent(Intent.ACTION_SEND).setType("application/json")
+                                            .putExtra(Intent.EXTRA_SUBJECT, "VIRUS Diagnostics 2.0 JSON")
+                                            .putExtra(Intent.EXTRA_STREAM, uri)
+                                        send.clipData = ClipData.newUri(contentResolver, "VIRUS Diagnostics JSON", uri)
+                                        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        startActivity(Intent.createChooser(send, "Отправить JSON-отчёт"))
+                                    } catch (error: Exception) {
+                                        android.util.Log.e("VIRUS-SHARE", "JSON report sharing failed", error)
+                                        journalStatus = "Не удалось подготовить JSON: ${error.message ?: error.javaClass.simpleName}"
+                                    }
+                                }
                             }) { Text("Поделиться JSON") }
                             TextButton(onClick = {
                                 inferenceJournal.clear()
@@ -391,6 +420,17 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private fun writeShareReport(fileName: String, mimeType: String, content: String): Uri {
+        val shareDir = File(cacheDir, "diagnostics-share").apply { mkdirs() }
+        val reportFile = File(shareDir, fileName)
+        reportFile.writeText(content, Charsets.UTF_8)
+        return FileProvider.getUriForFile(
+            this,
+            "$packageName.fileprovider",
+            reportFile
+        )
     }
 
     private suspend fun activateModel(info: LocalModelInfo, report: (String) -> Unit) {
