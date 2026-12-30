@@ -20,6 +20,58 @@ class InferenceJournal(private val context: Context) {
     private val file = File(context.filesDir, "inference-journal.txt")
     private val jsonFile = File(context.filesDir, "inference-journal.jsonl")
 
+    init {
+        repairJournalFiles()
+    }
+
+    /**
+     * JSONL is the canonical event stream. Drop only an incomplete trailing record,
+     * then rebuild the human-readable TXT mirror so a process death between writes
+     * cannot leave the two exported views permanently out of sync.
+     */
+    @Synchronized
+    private fun repairJournalFiles() {
+        try {
+            if (!jsonFile.exists()) return
+            val bytes = jsonFile.readBytes()
+            val lastNewline = bytes.indexOfLast { it == '\n'.code.toByte() }
+            val validLength = lastNewline + 1
+            if (validLength < bytes.size) {
+                FileOutputStream(jsonFile, false).use { stream ->
+                    if (validLength > 0) stream.write(bytes, 0, validLength)
+                    stream.fd.sync()
+                }
+            }
+            val rebuilt = buildString {
+                jsonFile.forEachLine(Charsets.UTF_8) { line ->
+                    if (line.isNotBlank()) {
+                        val event = JSONObject(line)
+                        append('[').append(event.optString("timestamp")).append("] Событие: ")
+                            .append(event.optString("event")).append('\n')
+                        append("Модель: ").append(event.optString("model")).append('\n')
+                        append("Диагностика: ").append(event.optString("status")).append('\n')
+                        append("---\n")
+                    }
+                }
+            }
+            val temp = File(context.filesDir, "inference-journal.txt.tmp")
+            FileOutputStream(temp, false).use { stream ->
+                stream.write(rebuilt.toByteArray(Charsets.UTF_8))
+                stream.fd.sync()
+            }
+            if (file.exists() && !file.delete()) error("Не удалось заменить TXT-журнал")
+            if (!temp.renameTo(file)) {
+                FileOutputStream(file, false).use { stream ->
+                    stream.write(temp.readBytes())
+                    stream.fd.sync()
+                }
+                temp.delete()
+            }
+        } catch (error: Exception) {
+            android.util.Log.e("VIRUS-JOURNAL", "Не удалось восстановить журналы диагностики", error)
+        }
+    }
+
     @Synchronized
     fun append(modelName: String, result: String, status: String) {
         appendEvent(result, modelName, status)
@@ -40,13 +92,14 @@ class InferenceJournal(private val context: Context) {
             .put("status", cleanStatus)
             .toString() + "\n"
         try {
-            FileOutputStream(file, true).use { stream ->
-                stream.write(record.toByteArray(Charsets.UTF_8))
+            // Persist the canonical JSONL event first; TXT is a rebuildable mirror.
+            FileOutputStream(jsonFile, true).use { stream ->
+                stream.write(jsonRecord.toByteArray(Charsets.UTF_8))
                 stream.flush()
                 stream.fd.sync()
             }
-            FileOutputStream(jsonFile, true).use { stream ->
-                stream.write(jsonRecord.toByteArray(Charsets.UTF_8))
+            FileOutputStream(file, true).use { stream ->
+                stream.write(record.toByteArray(Charsets.UTF_8))
                 stream.flush()
                 stream.fd.sync()
             }
