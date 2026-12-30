@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
                     val batteryTemp = if (batteryTempTenths >= 0) "${batteryTempTenths / 10f} °C" else "н/д"
                     val powerManager = getSystemService(POWER_SERVICE) as PowerManager
                     val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) powerManager.currentThermalStatus else -1
-                    val current = "$nativeStatus · RAM доступно ${memoryInfo.availMem / (1024 * 1024)} МБ · PSS ${processMemory.totalPss} МБ · native heap ${Debug.getNativeHeapAllocatedSize() / (1024 * 1024)} МБ · батарея $batteryTemp · thermalStatus=$thermalStatus · lowMemory=${memoryInfo.lowMemory}"
+                    val current = "$nativeStatus · RAM доступно ${memoryInfo.availMem / (1024 * 1024)} МБ · PSS ${processMemory.totalPss} КБ · native heap ${Debug.getNativeHeapAllocatedSize() / (1024 * 1024)} МБ · батарея $batteryTemp · thermalStatus=$thermalStatus · lowMemory=${memoryInfo.lowMemory}"
                     inferenceStatus = current
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (current != lastPersistedStatus || now - lastHeartbeat >= 5_000L) {
@@ -248,7 +248,10 @@ class MainActivity : ComponentActivity() {
                         Button(
                             onClick = {
                                 if (sending) {
-                                    activeLanguageModel?.cancel()
+                                    activeLanguageModel?.cancel("USER_BUTTON")
+                                    lifecycleScope.launch(Dispatchers.IO) {
+                                        runCatching { inferenceJournal.appendEvent("CANCEL_REQUEST", importedModel?.displayName ?: "Локальная модель", "Источник=USER_BUTTON") }
+                                    }
                                     chatStatus = "Останавливаю генерацию…"
                                 } else {
                                     val message = draft
@@ -385,7 +388,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (::thermalGuard.isInitialized) thermalGuard.stop()
-        activeLanguageModel?.cancel()
+        activeLanguageModel?.cancel("ACTIVITY_ON_DESTROY")
+        if (::inferenceJournal.isInitialized) {
+            runCatching {
+                inferenceJournal.appendEvent("ACTIVITY_ON_DESTROY", "VIRUS", "Activity завершает работу; отправлен cancel source=ACTIVITY_ON_DESTROY")
+            }
+        }
         val modelToClose = activeLanguageModel
         if (modelToClose != null) {
             Thread { runCatching { modelToClose.shutdown() } }.start()
