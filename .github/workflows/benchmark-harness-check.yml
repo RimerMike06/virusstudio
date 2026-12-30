@@ -1,0 +1,34 @@
+name: Benchmark harness validation
+
+on:
+  push:
+    branches: [virus-benchmark-opencl]
+    paths:
+      - "bench/termux-adreno/**"
+      - ".github/workflows/benchmark-harness-check.yml"
+  pull_request:
+    paths:
+      - "bench/termux-adreno/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate shell syntax
+        run: |
+          bash -n bench/termux-adreno/setup.sh
+          bash -n bench/termux-adreno/run-bench.sh
+      - name: Ensure Vulkan is disabled
+        run: |
+          grep -q -- '-DGGML_VULKAN=OFF' bench/termux-adreno/setup.sh
+          ! grep -Eq -- 'GGML_VULKAN=ON|--vulkan' bench/termux-adreno/*.sh
+      - name: Ensure CPU and OpenCL paths are both measured
+        run: |
+          grep -q -- '-ngl 0' bench/termux-adreno/run-bench.sh
+          grep -q -- '-ngl 99' bench/termux-adreno/run-bench.sh
+          grep -q -- '-ctk f16 -ctv f16' bench/termux-adreno/run-bench.sh
