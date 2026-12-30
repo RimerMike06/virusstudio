@@ -10,6 +10,8 @@ on:
     branches:
       - main
       - virus-core-10
+      - virus-diagnostics
+      - virus-benchmark-opencl
     paths:
       - "virus-android/**"
       - ".github/workflows/virus-android-build.yml"
@@ -34,7 +36,8 @@ jobs:
           java-version: "17"
 
       - name: Install Android NDK and CMake
-        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
 
       - name: Set up Gradle 8.9
