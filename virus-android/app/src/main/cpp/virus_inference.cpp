@@ -133,13 +133,20 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     ctx_params.n_threads_batch = 3;
     LOGE("Creating inference context: n_ctx=%u n_batch=%u n_threads=%d n_threads_batch=%d",
          ctx_params.n_ctx, ctx_params.n_batch, ctx_params.n_threads, ctx_params.n_threads_batch);
+    const auto context_started = SteadyClock::now();
     llama_context *ctx = llama_init_from_model(loaded_model, ctx_params);
+    const double context_seconds = std::chrono::duration<double>(SteadyClock::now() - context_started).count();
+    char context_status[128];
+    std::snprintf(context_status, sizeof(context_status), "Контекст создан за %.2f сек", context_seconds);
+    set_status(context_status);
+    LOGE("%s", context_status);
     if (ctx == nullptr) {
         throw_java(env, "Не удалось создать контекст. Возможно, недостаточно оперативной памяти.");
         return nullptr;
     }
 
     set_status("Токенизация запроса");
+    const auto tokenization_started = SteadyClock::now();
     const llama_vocab *vocab = llama_model_get_vocab(loaded_model);
     const int needed = -llama_tokenize(vocab, prompt_text.c_str(),
         static_cast<int>(prompt_text.size()), nullptr, 0, true, true);
@@ -159,7 +166,11 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         return nullptr;
     }
     tokens.resize(static_cast<size_t>(token_count));
-    LOGE("Prompt tokenized: token_count=%d", token_count);
+    const double tokenization_seconds = std::chrono::duration<double>(SteadyClock::now() - tokenization_started).count();
+    char tokenization_status[128];
+    std::snprintf(tokenization_status, sizeof(tokenization_status), "Токенизация: %d токенов за %.2f сек", token_count, tokenization_seconds);
+    set_status(tokenization_status);
+    LOGE("%s", tokenization_status);
 
     if (cancel_requested.load()) {
         llama_free(ctx);
@@ -185,6 +196,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     bool prefill_failed = false;
     bool prefill_cancelled = false;
     const int32_t prefill_chunks = (token_count + PREFILL_CHUNK - 1) / PREFILL_CHUNK;
+    double previous_chunk_seconds = 0.0;
     for (int32_t offset = 0; offset < token_count; offset += PREFILL_CHUNK) {
         if (cancel_requested.load()) {
             prefill_cancelled = true;
@@ -203,9 +215,17 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
         const int32_t chunk_number = offset / PREFILL_CHUNK + 1;
         char progress[128];
-        std::snprintf(progress, sizeof(progress),
-                      "Обработка блока %d/%d: токены %d-%d из %d",
-                      chunk_number, prefill_chunks, offset + 1, offset + count, token_count);
+        if (chunk_number == 1) {
+            std::snprintf(progress, sizeof(progress),
+                          "Обработка блока %d/%d: токены %d-%d из %d",
+                          chunk_number, prefill_chunks, offset + 1, offset + count, token_count);
+        } else {
+            std::snprintf(progress, sizeof(progress),
+                          "Обработка блока %d/%d: токены %d-%d из %d · прошлый блок %.2f сек",
+                          chunk_number, prefill_chunks, offset + 1, offset + count, token_count,
+                          previous_chunk_seconds);
+        }
+        const auto chunk_started = SteadyClock::now();
         set_status(progress);
         LOGE("Prompt prefill begin: chunk=%d/%d offset=%d count=%d total=%d",
              chunk_number, prefill_chunks, offset, count, token_count);
@@ -216,13 +236,14 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
             prefill_failed = true;
             break;
         }
+        previous_chunk_seconds = std::chrono::duration<double>(SteadyClock::now() - chunk_started).count();
         const double prefill_seconds = std::chrono::duration<double>(SteadyClock::now() - prefill_started).count();
         const double prefill_rate = prefill_seconds > 0.0 ? (offset + count) / prefill_seconds : 0.0;
         char completed[192];
         std::snprintf(completed, sizeof(completed),
-                      "Блок %d/%d готов: %d/%d · %.1f сек · %.1f ток/с",
+                      "Блок %d/%d готов: %d/%d · этот блок %.2f сек · всего %.1f сек · %.1f ток/с",
                       chunk_number, prefill_chunks, offset + count, token_count,
-                      prefill_seconds, prefill_rate);
+                      previous_chunk_seconds, prefill_seconds, prefill_rate);
         set_status(completed);
         LOGE("Prompt prefill complete: chunk=%d/%d processed=%d/%d",
              chunk_number, prefill_chunks, offset + count, token_count);
