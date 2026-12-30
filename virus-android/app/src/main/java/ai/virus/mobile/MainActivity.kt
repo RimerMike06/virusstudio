@@ -1,6 +1,6 @@
 package ai.virus.mobile
 
-import android.os.Bundle
+import android.app.ActivityManager\nimport android.os.Debug\nimport android.os.Build\nimport android.os.Bundle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
