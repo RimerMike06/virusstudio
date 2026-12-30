@@ -1,5 +1,5 @@
 name: VIRUS Android build
-# Build the exact pushed branch head; verify native diagnostics in the produced APK.
+# Build the exact pushed branch head; verify native lifecycle and watchdog diagnostics in the produced APK.
 
 on:
   pull_request:
