@@ -1,5 +1,5 @@
 name: VIRUS Android build
-# Build current branch head after adding the missing Android Intent import.
+# Build current branch head with cancellation-origin diagnostics and CPU tuning.
 
 on:
   pull_request:
