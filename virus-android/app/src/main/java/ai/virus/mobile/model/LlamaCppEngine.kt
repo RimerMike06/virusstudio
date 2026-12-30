@@ -15,7 +15,7 @@ class LlamaCppEngine {
     private external fun nativeStatus(): String
     private external fun nativeLoad(modelPath: String): Boolean
     private external fun nativeGenerate(modelPath: String, prompt: String, maxTokens: Int): String
-    private external fun nativeCancel()
+    private external fun nativeCancel(source: String)
     private external fun nativeUnload()
 
     @Volatile
@@ -43,13 +43,13 @@ class LlamaCppEngine {
     }
 
     /** Requests cooperative cancellation; safe to call while JNI generation is running. */
-    fun cancel() {
-        nativeCancel()
+    fun cancel(source: String = "UNSPECIFIED") {
+        nativeCancel(source)
     }
 
     @Synchronized
     fun unload() {
-        nativeCancel()
+        nativeCancel("MODEL_UNLOAD")
         nativeUnload()
         loadedPath = null
     }
