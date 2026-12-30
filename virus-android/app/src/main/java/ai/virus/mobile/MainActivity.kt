@@ -225,19 +225,23 @@ class MainActivity : ComponentActivity() {
                                         sending = true
                                         lifecycleScope.launch {
                                             val modelName = importedModel?.displayName ?: "Локальная модель"
-                                            withContext(Dispatchers.IO) {
-                                                inferenceJournal.appendEvent("RUN_START", modelName, "Запрос принят приложением; ожидается начало обработки.")
-                                            }
                                             try {
+                                                withContext(Dispatchers.IO) {
+                                                    inferenceJournal.appendEvent("RUN_START", modelName, "Запрос принят приложением; ожидается начало обработки.")
+                                                }
                                                 val answer = core.send(message)
                                                 chat = core.history(100)
                                                 chatStatus = if (core.hasModel()) "Локальная модель ответила." else answer
-                                                if (core.hasModel()) {
-                                                    val finalDiagnostic = activeLanguageModel?.diagnosticStatus() ?: "Диагностика недоступна"
-                                                    withContext(Dispatchers.IO) { inferenceJournal.appendEvent("RUN_FINISH", modelName, "SUCCESS · $finalDiagnostic") }
-                                                    journalStatus = "Результат генерации добавлен в дневник."
-                                                    voice.speak(answer)
+                                                val finalDiagnostic = activeLanguageModel?.diagnosticStatus() ?: "Диагностика недоступна"
+                                                withContext(Dispatchers.IO) {
+                                                    inferenceJournal.appendEvent(
+                                                        "RUN_FINISH",
+                                                        modelName,
+                                                        if (core.hasModel()) "SUCCESS · $finalDiagnostic" else "NO_MODEL · $finalDiagnostic"
+                                                    )
                                                 }
+                                                journalStatus = "Результат запроса добавлен в дневник."
+                                                if (core.hasModel()) voice.speak(answer)
                                                 draft = ""
                                             } catch (error: Exception) {
                                                 chatStatus = "Генерация завершилась: ${error.message ?: "ошибка"}"
