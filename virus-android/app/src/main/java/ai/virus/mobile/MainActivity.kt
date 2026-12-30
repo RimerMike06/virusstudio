@@ -200,17 +200,40 @@ class MainActivity : ComponentActivity() {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = {
                                 val report = inferenceJournal.read()
-                                if (report.isBlank()) {
-                                    journalStatus = "Пока нет записей производительности."
-                                } else {
+                                if (report.isBlank()) journalStatus = "Пока нет записей диагностики."
+                                else {
                                     val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("VIRUS inference journal", report))
-                                    journalStatus = "Дневник скопирован. Можно вставить его в сообщение."
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("VIRUS Diagnostics TXT", report))
+                                    journalStatus = "Полный TXT-отчёт скопирован."
                                 }
-                            }) { Text("Скопировать дневник") }
+                            }) { Text("Копировать TXT") }
+                            TextButton(onClick = {
+                                val report = inferenceJournal.readJsonReport()
+                                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("VIRUS Diagnostics JSON", report))
+                                journalStatus = "Полный JSON-отчёт скопирован."
+                            }) { Text("Копировать JSON") }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                val report = inferenceJournal.read()
+                                if (report.isNotBlank()) {
+                                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                        .putExtra(Intent.EXTRA_SUBJECT, "VIRUS Diagnostics 2.0 TXT")
+                                        .putExtra(Intent.EXTRA_TEXT, report)
+                                    startActivity(Intent.createChooser(send, "Отправить TXT-отчёт"))
+                                } else journalStatus = "Пока нет записей диагностики."
+                            }) { Text("Поделиться TXT") }
+                            TextButton(onClick = {
+                                val report = inferenceJournal.readJsonReport()
+                                val send = Intent(Intent.ACTION_SEND).setType("application/json")
+                                    .putExtra(Intent.EXTRA_SUBJECT, "VIRUS Diagnostics 2.0 JSON")
+                                    .putExtra(Intent.EXTRA_TEXT, report)
+                                startActivity(Intent.createChooser(send, "Отправить JSON-отчёт"))
+                            }) { Text("Поделиться JSON") }
                             TextButton(onClick = {
                                 inferenceJournal.clear()
-                                journalStatus = "Дневник очищен."
+                                journalStatus = "Оба журнала очищены."
                             }) { Text("Очистить") }
                         }
                         Text(journalStatus, style = MaterialTheme.typography.bodySmall)
