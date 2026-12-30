@@ -69,7 +69,7 @@ class LlamaCppLanguageModel(
         }
     }
 
-    fun cancel() = engine.cancel()
+    fun cancel(source: String = "LANGUAGE_MODEL") = engine.cancel(source)
 
     fun diagnosticStatus(): String = runCatching { engine.status() }.getOrDefault("Статус движка недоступен")
 
