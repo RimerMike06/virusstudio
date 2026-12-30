@@ -180,7 +180,7 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(sending) {
-                var lastPersistedStatus = ""
+                var lastPersistedNativeStatus = ""
                 var lastHeartbeat = 0L
                 while (sending) {
                     val nativeStatus = activeLanguageModel?.diagnosticStatus() ?: "Модель не подключена"
@@ -195,13 +195,16 @@ class MainActivity : ComponentActivity() {
                     val current = "$nativeStatus · RAM доступно ${memoryInfo.availMem / (1024 * 1024)} МБ · PSS ${processMemory.totalPss} КБ · native heap ${Debug.getNativeHeapAllocatedSize() / (1024 * 1024)} МБ · батарея $batteryTemp · thermalStatus=$thermalStatus · lowMemory=${memoryInfo.lowMemory}"
                     inferenceStatus = current
                     val now = android.os.SystemClock.elapsedRealtime()
-                    if (current != lastPersistedStatus || now - lastHeartbeat >= 5_000L) {
+                    // Telemetry values change continuously; only native phase changes bypass the 5-second heartbeat.
+                    if (nativeStatus != lastPersistedNativeStatus || now - lastHeartbeat >= 5_000L) {
                         withContext(Dispatchers.IO) {
                             runCatching {
                                 inferenceJournal.appendEvent("PROGRESS", importedModel?.displayName ?: "Локальная модель", current)
+                            }.onFailure {
+                                android.util.Log.e("VIRUS-JOURNAL", "Не удалось записать heartbeat", it)
                             }
                         }
-                        lastPersistedStatus = current
+                        lastPersistedNativeStatus = nativeStatus
                         lastHeartbeat = now
                     }
                     delay(500)
