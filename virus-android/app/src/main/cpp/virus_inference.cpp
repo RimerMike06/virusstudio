@@ -77,14 +77,26 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeLoad(JNIEnv *env, jobject, jstri
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_ai_virus_mobile_model_LlamaCppEngine_nativeCancel(JNIEnv *, jobject) {
+Java_ai_virus_mobile_model_LlamaCppEngine_nativeCancel(JNIEnv *env, jobject, jstring source) {
+    std::string origin = "UNKNOWN";
+    if (source != nullptr) {
+        const char *value = env->GetStringUTFChars(source, nullptr);
+        if (value != nullptr) {
+            origin = value;
+            env->ReleaseStringUTFChars(source, value);
+        }
+    }
     cancel_requested.store(true);
-    set_status("Получена команда остановки");
+    const std::string status = "Получена команда остановки · источник=" + origin;
+    set_status(status.c_str());
+    LOGE("Cancellation requested: source=%s", origin.c_str());
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeUnload(JNIEnv *, jobject) {
     cancel_requested.store(true);
+    set_status("Выгрузка модели: nativeUnload");
+    LOGE("Native model unload requested");
     std::lock_guard<std::mutex> lock(engine_mutex);
     if (loaded_model != nullptr) {
         llama_model_free(loaded_model);
