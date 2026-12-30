@@ -90,7 +90,7 @@ class InferenceJournal(private val context: Context) {
         val now = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
         val appVersion = packageInfo.versionName ?: "unknown"
-        val appVersionCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else @Suppress("DEPRECATION") packageInfo.versionCode.toLong()
+        val appVersionCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else packageInfo.versionCode.toLong()
         val device = JSONObject()
             .put("manufacturer", Build.MANUFACTURER)
             .put("brand", Build.BRAND)
