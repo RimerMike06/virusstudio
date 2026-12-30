@@ -1,5 +1,5 @@
 name: VIRUS Android build
-# Rebuild current branch head with the Android API 29 Vulkan linker fix.
+# Build current branch head with crash-resilient journal and native timing diagnostics.
 
 on:
   pull_request:
