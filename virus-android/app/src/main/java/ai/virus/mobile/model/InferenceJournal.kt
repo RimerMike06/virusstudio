@@ -37,6 +37,15 @@ class InferenceJournal(context: Context) {
         }
     }
 
+    @Synchronized
+    fun appendProcessExit(timestampMs: Long, reason: Int, description: String?, pssKb: Long, rssKb: Long, importance: Int) {
+        val marker = "EXIT_TIMESTAMP_MS=$timestampMs"
+        val existing = runCatching { if (file.exists()) file.readText(Charsets.UTF_8) else "" }.getOrDefault("")
+        if (existing.contains(marker)) return
+        val details = "$marker reason=$reason description=${description ?: "нет описания"} pss_kb=$pssKb rss_kb=$rssKb importance=$importance"
+        appendEvent("APP_PREVIOUS_PROCESS_EXIT", "Android system", details)
+    }
+
     /** Marks a request left unfinished by process death or an earlier crash. */
     @Synchronized
     fun recoverInterruptedRun() {
