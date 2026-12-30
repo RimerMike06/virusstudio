@@ -1,5 +1,5 @@
 name: VIRUS Android build
-# Build current branch head with cancellation-origin diagnostics and CPU tuning.
+# Build current branch head with 64-token mobile prefill tuning.
 
 on:
   pull_request:
