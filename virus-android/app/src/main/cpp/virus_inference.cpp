@@ -267,6 +267,11 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
                     std::chrono::steady_clock::now() - chunk_started).count();
                 LOGE("Prompt prefill still running: chunk=%d/%d elapsed=%.1f sec",
                      chunk_number, prefill_chunks, elapsed);
+                char heartbeat_status[192];
+                std::snprintf(heartbeat_status, sizeof(heartbeat_status),
+                              "WATCHDOG heartbeat · prefill chunk %d/%d · elapsed %.1f sec",
+                              chunk_number, prefill_chunks, elapsed);
+                set_status(heartbeat_status);
             }
             LOGE("Prompt prefill watchdog stopped: chunk=%d/%d",
                  chunk_number, prefill_chunks);
