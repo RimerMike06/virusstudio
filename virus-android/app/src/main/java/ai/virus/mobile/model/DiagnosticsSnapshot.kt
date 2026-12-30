@@ -49,7 +49,7 @@ class DiagnosticsSnapshot(private val context: Context) {
             .put("hardware", Build.HARDWARE)
             .put("android_release", Build.VERSION.RELEASE)
             .put("sdk_int", Build.VERSION.SDK_INT)
-            .put("supported_abis", JSONArray(Build.SUPPORTED_ABIS)))
+            .put("supported_abis", JSONArray().apply { Build.SUPPORTED_ABIS.forEach { put(it) } }))
         root.put("runtime", JSONObject()
             .put("process_id", android.os.Process.myPid())
             .put("available_processors", Runtime.getRuntime().availableProcessors())
