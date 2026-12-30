@@ -410,9 +410,9 @@ class MainActivity : ComponentActivity() {
             }
             val modelToClose = activeLanguageModel
             if (modelToClose != null) {
-                Thread("virus-model-shutdown") {
+                Thread({
                     runCatching { modelToClose.shutdown() }
-                }.start()
+                }, "virus-model-shutdown").start()
             }
         } else {
             android.util.Log.i(
