@@ -42,7 +42,7 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeVersion(JNIEnv *env, jobject) {
     const char *version = llama_version();
     if (version == nullptr) return nullptr;
-    const std::string build_info = std::string("VIRUS_NATIVE_BUILD=core-release-prefill64-batch2; llama.cpp=") + version;
+    const std::string build_info = std::string("VIRUS_NATIVE_BUILD=core-release-prefill64-batch2; backend=CPU; gpu_layers=0; n_ctx=2048; n_batch=128; n_ubatch=64; n_threads=4; n_threads_batch=2; prefill_chunk=64; llama.cpp=") + version;
     return env->NewStringUTF(build_info.c_str());
 }
 
