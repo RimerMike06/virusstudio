@@ -257,6 +257,8 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         std::mutex heartbeat_mutex;
         std::condition_variable heartbeat_cv;
         bool decode_finished = false;
+        LOGE("Prompt prefill watchdog started: chunk=%d/%d interval=5 sec",
+             chunk_number, prefill_chunks);
         std::thread heartbeat_thread([&]() {
             std::unique_lock<std::mutex> heartbeat_lock(heartbeat_mutex);
             while (!heartbeat_cv.wait_for(heartbeat_lock, std::chrono::seconds(5),
@@ -266,6 +268,8 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
                 LOGE("Prompt prefill still running: chunk=%d/%d elapsed=%.1f sec",
                      chunk_number, prefill_chunks, elapsed);
             }
+            LOGE("Prompt prefill watchdog stopped: chunk=%d/%d",
+                 chunk_number, prefill_chunks);
         });
 
         const int decode_result = llama_decode(ctx, batch);
