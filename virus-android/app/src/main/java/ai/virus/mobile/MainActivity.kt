@@ -387,16 +387,38 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        // A configuration change (rotation, theme/window recreation, etc.) destroys
+        // this Activity instance but must not cancel inference or unload the process-
+        // wide native model. A replacement Activity can reattach to the same model.
+        val changingConfigurations = isChangingConfigurations
+        val finishing = isFinishing
+        android.util.Log.i(
+            "VIRUS-LIFECYCLE",
+            "onDestroy: changingConfigurations=$changingConfigurations finishing=$finishing"
+        )
         if (::thermalGuard.isInitialized) thermalGuard.stop()
-        activeLanguageModel?.cancel("ACTIVITY_ON_DESTROY")
-        if (::inferenceJournal.isInitialized) {
-            runCatching {
-                inferenceJournal.appendEvent("ACTIVITY_ON_DESTROY", "VIRUS", "Activity завершает работу; отправлен cancel source=ACTIVITY_ON_DESTROY")
+        if (finishing && !changingConfigurations) {
+            activeLanguageModel?.cancel("ACTIVITY_FINISH")
+            if (::inferenceJournal.isInitialized) {
+                runCatching {
+                    inferenceJournal.appendEvent(
+                        "ACTIVITY_FINISH",
+                        "VIRUS",
+                        "Activity завершает задачу; отправлен cancel source=ACTIVITY_FINISH"
+                    )
+                }
             }
-        }
-        val modelToClose = activeLanguageModel
-        if (modelToClose != null) {
-            Thread { runCatching { modelToClose.shutdown() } }.start()
+            val modelToClose = activeLanguageModel
+            if (modelToClose != null) {
+                Thread("virus-model-shutdown") {
+                    runCatching { modelToClose.shutdown() }
+                }.start()
+            }
+        } else {
+            android.util.Log.i(
+                "VIRUS-LIFECYCLE",
+                "Retaining native model during Activity recreation; inference is not cancelled"
+            )
         }
         if (::memory.isInitialized) memory.close()
         super.onDestroy()
