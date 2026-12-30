@@ -39,7 +39,9 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeStatus(JNIEnv *env, jobject) {
 extern "C" JNIEXPORT jstring JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeVersion(JNIEnv *env, jobject) {
     const char *version = llama_version();
-    return version == nullptr ? nullptr : env->NewStringUTF(version);
+    if (version == nullptr) return nullptr;
+    const std::string build_info = std::string("VIRUS_NATIVE_BUILD=core-release-prefill64; llama.cpp=") + version;
+    return env->NewStringUTF(build_info.c_str());
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -128,7 +130,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     }
 
     LOGE("Generation requested: prompt_chars=%zu max_tokens=%d", prompt_text.size(), max_tokens);
-    set_status("Запрос принят; ожидание движка");
+    set_status("Запрос принят; native=core-release-prefill64; ожидание движка");
     std::lock_guard<std::mutex> lock(engine_mutex);
     set_status("Проверка загруженной модели");
     if (loaded_model == nullptr || loaded_model_path != requested_path) {
@@ -147,8 +149,10 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     ctx_params.n_ubatch = 64;
     ctx_params.n_threads = 4;
     ctx_params.n_threads_batch = 6;
-    LOGE("Creating inference context: n_ctx=%u n_batch=%u n_threads=%d n_threads_batch=%d",
-         ctx_params.n_ctx, ctx_params.n_batch, ctx_params.n_threads, ctx_params.n_threads_batch);
+    LOGE("VIRUS native config: build=core-release-prefill64 n_ctx=%u n_batch=%u n_ubatch=%u n_threads=%d n_threads_batch=%d prefill_chunk=64 gpu_layers=%d",
+         ctx_params.n_ctx, ctx_params.n_batch, ctx_params.n_ubatch,
+         ctx_params.n_threads, ctx_params.n_threads_batch, 0);
+    LOGE("llama.cpp CPU backend/system info: %s", llama_print_system_info());
     const auto context_started = std::chrono::steady_clock::now();
     llama_context *ctx = llama_init_from_model(loaded_model, ctx_params);
     const double context_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - context_started).count();
@@ -233,11 +237,11 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         char progress[128];
         if (chunk_number == 1) {
             std::snprintf(progress, sizeof(progress),
-                          "Обработка блока %d/%d: токены %d-%d из %d",
+                          "Prefill chunk=64 · блок %d/%d: токены %d-%d из %d",
                           chunk_number, prefill_chunks, offset + 1, offset + count, token_count);
         } else {
             std::snprintf(progress, sizeof(progress),
-                          "Обработка блока %d/%d: токены %d-%d из %d · прошлый блок %.2f сек",
+                          "Prefill chunk=64 · блок %d/%d: токены %d-%d из %d · прошлый блок %.2f сек",
                           chunk_number, prefill_chunks, offset + 1, offset + count, token_count,
                           previous_chunk_seconds);
         }
