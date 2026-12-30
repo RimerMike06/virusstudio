@@ -1,6 +1,7 @@
 package ai.virus.mobile
 
 import android.app.ActivityManager
+import android.content.Intent
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.content.IntentFilter
