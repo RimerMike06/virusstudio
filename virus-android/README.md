@@ -1,29 +1,21 @@
-# VIRUS AI for Android — CORE 1.0 foundation
+# VIRUS AI for Android — experimental local inference
 
-This is the native Android foundation for VIRUS AI. It is intentionally separate from the Virus Studio PWA. The existing Studio is a web-based development environment; its current Capacitor workflow does not compile this native Kotlin project.
+This native Android project is separate from the Virus Studio PWA. It uses Kotlin, Jetpack Compose, Room, and a JNI bridge to a pinned llama.cpp revision.
 
-## Architecture decisions
-- Local-first: conversation orchestration and user data live on the device.
-- Online is optional: network-backed capabilities are adapters, not requirements for core operation.
-- Android first: Kotlin + Jetpack Compose; domain contracts are kept independent of UI.
-- Model runtime: a local inference adapter will be added behind `LanguageModel`. No model weights or third-party runtime are bundled in this initial foundation.
-- Memory: conversation history is local. Long-term memory extraction/retrieval will be added as a separate layer with user controls.
-- Autonomy: VIRUS may suggest plans, but tool execution requires explicit confirmation.
-
-## Current foundation
-- Native Compose application shell.
-- VIRUS personality profile and system instruction.
-- Core conversation orchestrator with a replaceable model interface.
-- Local in-memory conversation repository for development; persistent Room storage is the next implementation step.
-- No network calls, background recording, or automatic external actions.
+## Current implementation
+- Local-first Android application shell and VIRUS personality.
+- Room-backed conversation history with AES-256-GCM encryption using an Android Keystore key.
+- GGUF model import through Android's Storage Access Framework into app-private storage.
+- llama.cpp native inference for arm64-v8a.
+- Experimental OpenCL and Vulkan backends are enabled together in the GPU test branch; eight GPU layers are requested.
+- CPU backend remains compiled as a fallback, but actual runtime placement/offload must be verified from device logs.
+- Inference journal and diagnostic ZIP export omit prompts and generated responses.
+- Thermal monitoring uses Android's thermal API where available and battery temperature as a separate proxy.
 
 ## Build
-Open this directory in Android Studio (or include it as a project) with JDK 17 and Android SDK 35. The project uses Gradle Kotlin DSL. The first build may need internet to download Gradle and Android dependencies.
+Use JDK 17, Android SDK 35, NDK 27.2.12479018, and CMake 3.22.1. The experimental GitHub Actions workflow stages Khronos OpenCL and Vulkan headers, builds the Android OpenCL ICD loader, and assembles a debug APK.
 
-## Next steps
-1. Add Room persistence and encrypted database key management.
-2. Integrate a local model runtime and model download/verification flow.
-3. Add retrieval over conversation memory.
-4. Add voice input/output adapters.
-5. Add a permissioned action registry and confirmation UI.
-6. Add tests and CI for the native Android project.
+## Verification limits
+A successful CI build proves compilation and APK packaging only. It does not prove installation, driver initialization, GPU layer offload, or successful inference on a physical device. Those require an on-device test and captured diagnostics.
+
+The verified CPU release branch and the Termux Adreno benchmark stand are maintained separately from this experimental Android backend.
