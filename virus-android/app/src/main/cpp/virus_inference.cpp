@@ -220,9 +220,9 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     // No CPU affinity is forced; Android retains control of scheduling.
     ctx_params.n_batch = 128;
     ctx_params.n_ubatch = 64;
-    ctx_params.n_threads = 2;
-    ctx_params.n_threads_batch = 1;
-    LOGE("VIRUS native config: build=experimental-opencl-8layers n_ctx=%u n_batch=%u n_ubatch=%u n_threads=%d n_threads_batch=%d prefill_chunk=32 gpu_layers=%d",
+    ctx_params.n_threads = 4;
+    ctx_params.n_threads_batch = 2;
+    LOGE("VIRUS native config: build=experimental-opencl-8layers n_ctx=%u n_batch=%u n_ubatch=%u n_threads=%d n_threads_batch=%d prefill_chunk=64 gpu_layers=%d",
          ctx_params.n_ctx, ctx_params.n_batch, ctx_params.n_ubatch,
          ctx_params.n_threads, ctx_params.n_threads_batch, VIRUS_EXPERIMENTAL_GPU_LAYERS);
     LOGE("llama.cpp CPU backend/system info: %s", llama_print_system_info());
@@ -276,7 +276,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
 
     // Prefill the prompt in bounded chunks. A single batch containing the
     // entire prompt can stall or exceed practical batch limits on mobile GPUs/CPUs.
-    constexpr int32_t PREFILL_CHUNK = 32;
+    constexpr int32_t PREFILL_CHUNK = 64;
     llama_batch batch = llama_batch_init(PREFILL_CHUNK, 0, 1);
     if (batch.token == nullptr || batch.pos == nullptr || batch.n_seq_id == nullptr ||
         batch.seq_id == nullptr || batch.logits == nullptr) {
@@ -310,11 +310,11 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
         char progress[128];
         if (chunk_number == 1) {
             std::snprintf(progress, sizeof(progress),
-                          "Prefill chunk=32 · блок %d/%d: токены %d-%d из %d",
+                          "Prefill chunk=64 · блок %d/%d: токены %d-%d из %d",
                           chunk_number, prefill_chunks, offset + 1, offset + count, token_count);
         } else {
             std::snprintf(progress, sizeof(progress),
-                          "Prefill chunk=32 · блок %d/%d: токены %d-%d из %d · прошлый блок %.2f сек",
+                          "Prefill chunk=64 · блок %d/%d: токены %d-%d из %d · прошлый блок %.2f сек",
                           chunk_number, prefill_chunks, offset + 1, offset + count, token_count,
                           previous_chunk_seconds);
         }
