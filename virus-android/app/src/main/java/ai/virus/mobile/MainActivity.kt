@@ -241,7 +241,7 @@ class MainActivity : ComponentActivity() {
                         Text("ДИАГНОСТИКА: $inferenceStatus", style = MaterialTheme.typography.bodySmall)
                         Text("АВТОПОДКЛЮЧЕНИЕ: $autoConnectStatus", style = MaterialTheme.typography.bodySmall)
                         Text("Нативный движок: $nativeModuleStatus", style = MaterialTheme.typography.bodySmall)
-                        Text("GPU / OpenCL: $openClModuleStatus", style = MaterialTheme.typography.bodySmall)
+                        Text("GPU / OpenCL + Vulkan: $openClModuleStatus", style = MaterialTheme.typography.bodySmall)
                         Text("CPU: $cpuModuleStatus", style = MaterialTheme.typography.bodySmall)
                         Text("Голос: $voiceModuleStatus", style = MaterialTheme.typography.bodySmall)
                         Text("Термоконтроль: $thermalModuleStatus", style = MaterialTheme.typography.bodySmall)
