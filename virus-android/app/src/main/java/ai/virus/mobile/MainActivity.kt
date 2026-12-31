@@ -89,10 +89,12 @@ class MainActivity : ComponentActivity() {
         runCatching { inferenceJournal.recoverInterruptedRun() }
         thermalGuard = ThermalGuard(applicationContext) { reason ->
             activeLanguageModel?.cancel("THERMAL_GUARD")
-            runCatching {
-                inferenceJournal.appendEvent("THERMAL_GUARD", "VIRUS", "Отправлена команда остановки генерации: $reason")
-            }.onFailure { error ->
-                android.util.Log.e("VIRUS-JOURNAL", "Не удалось записать тепловое событие", error)
+            lifecycleScope.launch(Dispatchers.IO) {
+                runCatching {
+                    inferenceJournal.appendEvent("THERMAL_GUARD", "VIRUS", "Отправлена команда остановки генерации: $reason")
+                }.onFailure { error ->
+                    android.util.Log.e("VIRUS-JOURNAL", "Не удалось записать тепловое событие", error)
+                }
             }
             runOnUiThread {
                 Toast.makeText(this, "VIRUS: генерация остановлена из-за перегрева. $reason", Toast.LENGTH_LONG).show()
