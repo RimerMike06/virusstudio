@@ -1,0 +1,61 @@
+name: VIRUS Experimental Vulkan Android
+
+on:
+  push:
+    branches:
+      - virus-experimental-vulkan
+  workflow_dispatch:
+
+jobs:
+  build-vulkan-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Vulkan shader compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslc
+
+      - name: Accept Android SDK licenses and install build tools
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under $SDK_ROOT/cmdline-tools"
+            exit 1
+          fi
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "ndk;27.2.12479018" "cmake;3.22.1"
+          echo "ANDROID_NDK=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "VULKAN_GLSLC_EXECUTABLE=$(command -v glslc)" >> "$GITHUB_ENV"
+
+      - name: Verify Android NDK Vulkan SDK files
+        run: |
+          test -f "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/vulkan/vulkan.h"
+          test -f "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libvulkan.so"
+          glslc --version
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build isolated experimental Vulkan APK
+        run: gradle -p virus-android --no-daemon assembleDebug
+
+      - name: Upload experimental APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: virus-vulkan-8layers-debug-apk
+          path: virus-android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
