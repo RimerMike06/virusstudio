@@ -9,11 +9,10 @@ set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
-set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
-set(GGML_OPENCL ON CACHE BOOL "" FORCE)
-set(GGML_OPENCL_USE_ADRENO_KERNELS ON CACHE BOOL "" FORCE)
-set(GGML_OPENCL_EMBED_KERNELS ON CACHE BOOL "" FORCE)
-set(GGML_OPENCL_USE_ADRENO_BIN_KERNELS OFF CACHE BOOL "" FORCE)
+set(GGML_VULKAN ON CACHE BOOL "" FORCE)
+set(GGML_OPENCL OFF CACHE BOOL "" FORCE)
+set(GGML_OPENCL_USE_ADRENO_KERNELS OFF CACHE BOOL "" FORCE)
+set(GGML_OPENCL_EMBED_KERNELS OFF CACHE BOOL "" FORCE)
 set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
 set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
@@ -28,6 +27,12 @@ FetchContent_Declare(
     GIT_TAG 2a9fb59e7bac6e5c4d24c21bd2919214801cc7c5
     GIT_SHALLOW FALSE
 )
+# Vulkan headers and loader are supplied by the Android NDK; glslc is a host tool.
+set(Vulkan_INCLUDE_DIR "$ENV{ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include")
+set(Vulkan_LIBRARY "$ENV{ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libvulkan.so")
+set(Vulkan_GLSLC_EXECUTABLE "$ENV{VULKAN_GLSLC_EXECUTABLE}" CACHE FILEPATH "" FORCE)
+find_package(Vulkan REQUIRED)
+
 FetchContent_MakeAvailable(llama_cpp)
 
 add_library(virus_inference SHARED virus_inference.cpp)
