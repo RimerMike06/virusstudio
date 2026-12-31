@@ -62,28 +62,27 @@ jobs:
           mkdir -p virus-android/app/src/main/jniLibs/arm64-v8a
           cp "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libOpenCL.so" virus-android/app/src/main/jniLibs/arm64-v8a/libOpenCL.so
 
-      - name: Install Vulkan shader compiler
+      - name: Install Vulkan development headers and shader compiler
         run: |
           sudo apt-get update
-          sudo apt-get install -y glslc
+          sudo apt-get install -y glslc libvulkan-dev
+          test -f /usr/include/vulkan/vulkan.hpp
           echo "VULKAN_GLSLC_EXECUTABLE=$(command -v glslc)" >> "$GITHUB_ENV"
+          echo "VULKAN_INCLUDE_DIR=/usr/include" >> "$GITHUB_ENV"
+          glslc --version
+          dpkg-query -W libvulkan-dev
 
-      - name: Locate Vulkan NDK files
+      - name: Locate Android Vulkan loader
         run: |
           NDK_SYSROOT="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
-          VULKAN_HEADER="$(find "$NDK_SYSROOT" -path '*/vulkan/vulkan.h' -print -quit)"
           VULKAN_LIBRARY="$(find "$NDK_SYSROOT" -name libvulkan.so -print -quit)"
-          if [ -z "$VULKAN_HEADER" ] || [ -z "$VULKAN_LIBRARY" ]; then
-            echo "Vulkan NDK files were not found. Matching files in the NDK:"
-            find "$NDK_SYSROOT" \( -path '*/vulkan/vulkan.h' -o -name libvulkan.so \) -print || true
+          if [ -z "$VULKAN_LIBRARY" ]; then
+            echo "Android Vulkan loader was not found in the NDK:"
+            find "$NDK_SYSROOT" -name libvulkan.so -print || true
             exit 1
           fi
-          VULKAN_INCLUDE_DIR="$(dirname "$(dirname "$VULKAN_HEADER")")"
-          echo "VULKAN_INCLUDE_DIR=$VULKAN_INCLUDE_DIR" >> "$GITHUB_ENV"
           echo "VULKAN_LIBRARY=$VULKAN_LIBRARY" >> "$GITHUB_ENV"
-          echo "Found Vulkan headers: $VULKAN_HEADER"
-          echo "Found Vulkan loader: $VULKAN_LIBRARY"
-          glslc --version
+          echo "Found Android Vulkan loader: $VULKAN_LIBRARY"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
