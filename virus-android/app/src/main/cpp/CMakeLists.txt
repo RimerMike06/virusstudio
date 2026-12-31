@@ -25,8 +25,8 @@ set(CMAKE_CXX_FLAGS_DEBUG "-O3 -DNDEBUG" CACHE STRING "" FORCE)
 FetchContent_Declare(
     llama_cpp
     GIT_REPOSITORY https://github.com/ggml-org/llama.cpp.git
-    GIT_TAG v1.2.0
-    GIT_SHALLOW TRUE
+    GIT_TAG 2a9fb59e7bac6e5c4d24c21bd2919214801cc7c5
+    GIT_SHALLOW FALSE
 )
 FetchContent_MakeAvailable(llama_cpp)
 
