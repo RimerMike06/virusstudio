@@ -12,8 +12,10 @@
 #include <condition_variable>
 #include <string>
 #include "llama.h"
+#include "ggml-backend.h"
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "VIRUS-LLAMA", __VA_ARGS__)
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "VIRUS-LLAMA", __VA_ARGS__)
 
 static std::mutex engine_mutex;
 static llama_model *loaded_model = nullptr;
@@ -21,11 +23,67 @@ static std::string loaded_model_path;
 static std::atomic<bool> cancel_requested(false);
 static std::mutex status_mutex;
 static std::string inference_status = "Ожидание запроса";
+static std::string gpu_diagnostics = "GPU_DIAGNOSTICS=NOT_CHECKED";
+static std::string gpu_offload_report = "GPU_OFFLOAD=NOT_CONFIRMED";
 static constexpr int32_t VIRUS_EXPERIMENTAL_GPU_LAYERS = 8;
 
 static void set_status(const char *value) {
     std::lock_guard<std::mutex> lock(status_mutex);
     inference_status = value;
+}
+
+static void append_gpu_diagnostic(const std::string &value) {
+    std::lock_guard<std::mutex> lock(status_mutex);
+    gpu_diagnostics = value;
+}
+
+static void virus_llama_log(enum ggml_log_level level, const char * text, void *) {
+    if (text == nullptr) return;
+    if (level >= GGML_LOG_LEVEL_WARN) {
+        __android_log_print(ANDROID_LOG_WARN, "VIRUS-LLAMA", "%s", text);
+    } else if (level == GGML_LOG_LEVEL_INFO) {
+        __android_log_print(ANDROID_LOG_INFO, "VIRUS-LLAMA", "%s", text);
+    }
+    std::string line(text);
+    if (line.find("offload") != std::string::npos ||
+        line.find("OpenCL") != std::string::npos ||
+        line.find("opencl") != std::string::npos ||
+        line.find("GPU") != std::string::npos) {
+        std::lock_guard<std::mutex> lock(status_mutex);
+        if (line.find("offload") != std::string::npos || line.find("offloaded") != std::string::npos) {
+            gpu_offload_report = "GPU_OFFLOAD_LOG=" + line;
+        }
+        gpu_diagnostics = "GPU_RUNTIME_LOG=" + line;
+    }
+}
+
+static std::string inspect_backend_devices() {
+    std::string report = "GPU_BACKENDS";
+    const size_t count = ggml_backend_dev_count();
+    bool gpu_found = false;
+    for (size_t i = 0; i < count; ++i) {
+        ggml_backend_dev_t device = ggml_backend_dev_get(i);
+        if (device == nullptr) continue;
+        const char *name = ggml_backend_dev_name(device);
+        const char *description = ggml_backend_dev_description(device);
+        const auto type = ggml_backend_dev_type(device);
+        const char *type_name = type == GGML_BACKEND_DEVICE_TYPE_GPU ? "GPU" :
+            type == GGML_BACKEND_DEVICE_TYPE_IGPU ? "IGPU" :
+            type == GGML_BACKEND_DEVICE_TYPE_CPU ? "CPU" : "OTHER";
+        size_t free_bytes = 0, total_bytes = 0;
+        ggml_backend_dev_memory(device, &free_bytes, &total_bytes);
+        char entry[512];
+        std::snprintf(entry, sizeof(entry), " | %s:%s (%s) memory=%zu/%zu",
+                      type_name, name ? name : "unknown",
+                      description ? description : "no-description",
+                      free_bytes, total_bytes);
+        report += entry;
+        if (type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU) {
+            gpu_found = true;
+        }
+    }
+    report += gpu_found ? " | GPU_DEVICE_DETECTED" : " | NO_GPU_DEVICE_REGISTERED";
+    return report;
 }
 
 static void throw_java(JNIEnv *env, const char *message) {
@@ -36,7 +94,7 @@ static void throw_java(JNIEnv *env, const char *message) {
 extern "C" JNIEXPORT jstring JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeStatus(JNIEnv *env, jobject) {
     std::lock_guard<std::mutex> lock(status_mutex);
-    return env->NewStringUTF(inference_status.c_str());
+    const std::string combined = inference_status + " · " + gpu_diagnostics + " · " + gpu_offload_report;\n    return env->NewStringUTF(combined.c_str());
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -66,6 +124,11 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeLoad(JNIEnv *env, jobject, jstri
         loaded_model_path.clear();
     }
     cancel_requested.store(false);
+    llama_log_set(virus_llama_log, nullptr);
+    llama_backend_init();
+    const std::string backend_report = inspect_backend_devices();
+    append_gpu_diagnostic(backend_report);
+    LOGE("%s", backend_report.c_str());
     llama_model_params params = llama_model_default_params();
     // Experimental OpenCL mode: offload the benchmark-selected eight layers to Adreno.
     params.n_gpu_layers = VIRUS_EXPERIMENTAL_GPU_LAYERS;
@@ -78,6 +141,13 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeLoad(JNIEnv *env, jobject, jstri
         return JNI_FALSE;
     }
     loaded_model_path = requested;
+    const int32_t model_layers = llama_model_n_layer(loaded_model);
+    char load_report[256];
+    std::snprintf(load_report, sizeof(load_report),
+                  "MODEL_LOAD_SUCCESS requested_gpu_layers=%d model_layers=%d; actual offload requires backend load log confirmation",
+                  VIRUS_EXPERIMENTAL_GPU_LAYERS, model_layers);
+    LOGE("%s", load_report);
+    set_status(load_report);
     return JNI_TRUE;
 }
 
