@@ -70,7 +70,10 @@ jobs:
           VULKAN_NDK_INCLUDE_DIR="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
           mkdir -p "$VULKAN_NDK_INCLUDE_DIR"
           cp -R /usr/include/vulkan "$VULKAN_NDK_INCLUDE_DIR/"
+          test -d /usr/include/vk_video
+          cp -R /usr/include/vk_video "$VULKAN_NDK_INCLUDE_DIR/"
           test -f "$VULKAN_NDK_INCLUDE_DIR/vulkan/vulkan.hpp"
+          test -f "$VULKAN_NDK_INCLUDE_DIR/vk_video/vulkan_video_codec_av1std.h"
           echo "VULKAN_GLSLC_EXECUTABLE=$(command -v glslc)" >> "$GITHUB_ENV"
           echo "VULKAN_INCLUDE_DIR=$VULKAN_NDK_INCLUDE_DIR" >> "$GITHUB_ENV"
           glslc --version
