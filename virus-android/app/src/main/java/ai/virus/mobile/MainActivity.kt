@@ -163,6 +163,7 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(voiceReady) {
+                voiceModuleStatus = if (voiceReady) "Голосовой движок готов" else "Голосовой движок инициализируется"
                 if (voiceReady) {
                     val available = voice.selectGender(selectedGender)
                     voiceSelectionStatus = if (available)
@@ -177,15 +178,18 @@ class MainActivity : ComponentActivity() {
                 importedModel?.let { info ->
                     activateModel(info) { status -> modelStatus = status; chatStatus = status }
                 }
-                withContext(Dispatchers.IO) {
+                val nativeDiagnostics = withContext(Dispatchers.IO) {
                     runCatching {
                         val engine = LlamaCppEngine()
-                        nativeModuleStatus = engine.version()
-                        openClModuleStatus = engine.status()
-                    }.onFailure { error ->
-                        nativeModuleStatus = "Нативный движок недоступен: ${error.message ?: error.javaClass.simpleName}"
-                        openClModuleStatus = "GPU runtime не инициализирован"
-                    }
+                        engine.version() to engine.status()
+                    }.getOrNull()
+                }
+                if (nativeDiagnostics != null) {
+                    nativeModuleStatus = nativeDiagnostics.first
+                    openClModuleStatus = nativeDiagnostics.second
+                } else {
+                    nativeModuleStatus = "Нативный движок недоступен"
+                    openClModuleStatus = "GPU runtime не инициализирован"
                 }
                 cpuModuleStatus = "CPU backend включён; фактическое распределение операций определяется llama.cpp"
                 thermalModuleStatus = "Термоконтроль активен; Android Thermal API и температура батареи отслеживаются"
