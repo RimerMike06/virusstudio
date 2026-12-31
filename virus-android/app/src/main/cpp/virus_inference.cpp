@@ -342,7 +342,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
                      chunk_number, prefill_chunks, elapsed);
             }
             LOGE("Prompt prefill watchdog stopped: chunk=%d/%d",
-                 chunk_number, chunk_number);
+                 chunk_number, prefill_chunks);
         });
 
         const int decode_result = llama_decode(ctx, batch);
