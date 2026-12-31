@@ -173,10 +173,23 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 chat = core.history(100)
-                importedModel = withContext(Dispatchers.IO) { modelStore.list().lastOrNull() }
+                importedModel = withContext(Dispatchers.IO) { modelStore.list().maxByOrNull { it.file.lastModified() } }
                 importedModel?.let { info ->
                     activateModel(info) { status -> modelStatus = status; chatStatus = status }
                 }
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val engine = LlamaCppEngine()
+                        nativeModuleStatus = engine.version()
+                        openClModuleStatus = engine.status()
+                    }.onFailure { error ->
+                        nativeModuleStatus = "Нативный движок недоступен: ${error.message ?: error.javaClass.simpleName}"
+                        openClModuleStatus = "GPU runtime не инициализирован"
+                    }
+                }
+                cpuModuleStatus = "CPU backend включён; фактическое распределение операций определяется llama.cpp"
+                thermalModuleStatus = "Термоконтроль активен; Android Thermal API и температура батареи отслеживаются"
+                autoConnectStatus = if (importedModel != null) "Автоподключение завершено: выбрана последняя импортированная модель" else "Автоподключение завершено: ожидается импорт GGUF-модели"
             }
 
             LaunchedEffect(sending) {
