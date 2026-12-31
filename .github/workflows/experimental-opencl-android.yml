@@ -67,10 +67,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y glslc libvulkan-dev
           test -f /usr/include/vulkan/vulkan.hpp
+          VULKAN_NDK_INCLUDE_DIR="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
+          mkdir -p "$VULKAN_NDK_INCLUDE_DIR"
+          cp -R /usr/include/vulkan "$VULKAN_NDK_INCLUDE_DIR/"
+          test -f "$VULKAN_NDK_INCLUDE_DIR/vulkan/vulkan.hpp"
           echo "VULKAN_GLSLC_EXECUTABLE=$(command -v glslc)" >> "$GITHUB_ENV"
-          echo "VULKAN_INCLUDE_DIR=/usr/include" >> "$GITHUB_ENV"
+          echo "VULKAN_INCLUDE_DIR=$VULKAN_NDK_INCLUDE_DIR" >> "$GITHUB_ENV"
           glslc --version
           dpkg-query -W libvulkan-dev
+          echo "Vulkan-Hpp headers staged in Android NDK sysroot: $VULKAN_NDK_INCLUDE_DIR"
 
       - name: Locate Android Vulkan loader
         run: |
