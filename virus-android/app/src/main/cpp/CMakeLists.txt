@@ -28,10 +28,14 @@ FetchContent_Declare(
     GIT_TAG 2a9fb59e7bac6e5c4d24c21bd2919214801cc7c5
     GIT_SHALLOW FALSE
 )
-# Vulkan C++ headers and glslc are installed on the CI host; link against the Android NDK loader.
+# Vulkan C++ headers are staged in the Android NDK sysroot by CI.
 set(Vulkan_INCLUDE_DIR "$ENV{VULKAN_INCLUDE_DIR}")
 set(Vulkan_LIBRARY "$ENV{VULKAN_LIBRARY}")
 set(Vulkan_GLSLC_EXECUTABLE "$ENV{VULKAN_GLSLC_EXECUTABLE}" CACHE FILEPATH "" FORCE)
+if(NOT EXISTS "${Vulkan_INCLUDE_DIR}/vulkan/vulkan.hpp")
+    message(FATAL_ERROR "Vulkan-Hpp header not found: ${Vulkan_INCLUDE_DIR}/vulkan/vulkan.hpp")
+endif()
+include_directories(BEFORE "${Vulkan_INCLUDE_DIR}")
 find_package(Vulkan REQUIRED)
 
 FetchContent_MakeAvailable(llama_cpp)
