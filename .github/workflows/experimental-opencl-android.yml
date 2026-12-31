@@ -68,10 +68,21 @@ jobs:
           sudo apt-get install -y glslc
           echo "VULKAN_GLSLC_EXECUTABLE=$(command -v glslc)" >> "$GITHUB_ENV"
 
-      - name: Verify Vulkan NDK files
+      - name: Locate Vulkan NDK files
         run: |
-          test -f "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/vulkan/vulkan.h"
-          test -f "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libvulkan.so"
+          NDK_SYSROOT="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          VULKAN_HEADER="$(find "$NDK_SYSROOT" -path '*/vulkan/vulkan.h' -print -quit)"
+          VULKAN_LIBRARY="$(find "$NDK_SYSROOT" -name libvulkan.so -print -quit)"
+          if [ -z "$VULKAN_HEADER" ] || [ -z "$VULKAN_LIBRARY" ]; then
+            echo "Vulkan NDK files were not found. Matching files in the NDK:"
+            find "$NDK_SYSROOT" \( -path '*/vulkan/vulkan.h' -o -name libvulkan.so \) -print || true
+            exit 1
+          fi
+          VULKAN_INCLUDE_DIR="$(dirname "$(dirname "$VULKAN_HEADER")")"
+          echo "VULKAN_INCLUDE_DIR=$VULKAN_INCLUDE_DIR" >> "$GITHUB_ENV"
+          echo "VULKAN_LIBRARY=$VULKAN_LIBRARY" >> "$GITHUB_ENV"
+          echo "Found Vulkan headers: $VULKAN_HEADER"
+          echo "Found Vulkan loader: $VULKAN_LIBRARY"
           glslc --version
 
       - name: Set up Gradle 8.9
