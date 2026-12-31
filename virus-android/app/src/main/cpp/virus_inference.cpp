@@ -46,8 +46,8 @@ static void virus_llama_log(enum ggml_log_level level, const char * text, void *
     }
     std::string line(text);
     if (line.find("offload") != std::string::npos ||
-        line.find("OpenCL") != std::string::npos ||
-        line.find("opencl") != std::string::npos ||
+        line.find("Vulkan") != std::string::npos ||
+        line.find("vulkan") != std::string::npos ||
         line.find("GPU") != std::string::npos) {
         std::lock_guard<std::mutex> lock(status_mutex);
         if (line.find("offload") != std::string::npos || line.find("offloaded") != std::string::npos) {
@@ -102,7 +102,7 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeVersion(JNIEnv *env, jobject) {
     const char *version = llama_version();
     if (version == nullptr) return nullptr;
-    const std::string build_info = std::string("VIRUS_NATIVE_BUILD=experimental-opencl-8layers; llama.cpp=") + version;
+    const std::string build_info = std::string("VIRUS_NATIVE_BUILD=experimental-vulkan-8layers; llama.cpp=") + version;
     return env->NewStringUTF(build_info.c_str());
 }
 
@@ -131,10 +131,10 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeLoad(JNIEnv *env, jobject, jstri
     append_gpu_diagnostic(backend_report);
     LOGE("%s", backend_report.c_str());
     llama_model_params params = llama_model_default_params();
-    // Experimental OpenCL mode: offload the benchmark-selected eight layers to Adreno.
+    // Experimental Vulkan mode: offload the benchmark-selected eight layers to Adreno.
     params.n_gpu_layers = VIRUS_EXPERIMENTAL_GPU_LAYERS;
     LOGE("llama.cpp system: %s", llama_print_system_info());
-    LOGE("Experimental OpenCL inference requested; GPU layers: %d", params.n_gpu_layers);
+    LOGE("Experimental Vulkan inference requested; GPU layers: %d", params.n_gpu_layers);
     loaded_model = llama_model_load_from_file(requested.c_str(), params);
     if (loaded_model == nullptr) {
         LOGE("Failed to load model: %s", requested.c_str());
@@ -204,7 +204,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     }
 
     LOGE("Generation requested: prompt_chars=%zu max_tokens=%d", prompt_text.size(), max_tokens);
-    set_status("Запрос принят; native=experimental-opencl-8layers; ожидание движка");
+    set_status("Запрос принят; native=experimental-vulkan-8layers; ожидание движка");
     std::lock_guard<std::mutex> lock(engine_mutex);
     set_status("Проверка загруженной модели");
     if (loaded_model == nullptr || loaded_model_path != requested_path) {
@@ -222,7 +222,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
     ctx_params.n_ubatch = 64;
     ctx_params.n_threads = 4;
     ctx_params.n_threads_batch = 2;
-    LOGE("VIRUS native config: build=experimental-opencl-8layers n_ctx=%u n_batch=%u n_ubatch=%u n_threads=%d n_threads_batch=%d prefill_chunk=64 gpu_layers=%d",
+    LOGE("VIRUS native config: build=experimental-vulkan-8layers n_ctx=%u n_batch=%u n_ubatch=%u n_threads=%d n_threads_batch=%d prefill_chunk=64 gpu_layers=%d",
          ctx_params.n_ctx, ctx_params.n_batch, ctx_params.n_ubatch,
          ctx_params.n_threads, ctx_params.n_threads_batch, VIRUS_EXPERIMENTAL_GPU_LAYERS);
     LOGE("llama.cpp CPU backend/system info: %s", llama_print_system_info());
