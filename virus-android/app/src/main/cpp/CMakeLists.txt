@@ -28,7 +28,7 @@ FetchContent_Declare(
     GIT_TAG 2a9fb59e7bac6e5c4d24c21bd2919214801cc7c5
     GIT_SHALLOW FALSE
 )
-# Vulkan headers and loader are supplied by the Android NDK; glslc is installed by CI.
+# Vulkan C++ headers and glslc are installed on the CI host; link against the Android NDK loader.
 set(Vulkan_INCLUDE_DIR "$ENV{VULKAN_INCLUDE_DIR}")
 set(Vulkan_LIBRARY "$ENV{VULKAN_LIBRARY}")
 set(Vulkan_GLSLC_EXECUTABLE "$ENV{VULKAN_GLSLC_EXECUTABLE}" CACHE FILEPATH "" FORCE)
