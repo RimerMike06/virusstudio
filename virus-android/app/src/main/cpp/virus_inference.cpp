@@ -48,7 +48,9 @@ static void virus_llama_log(enum ggml_log_level level, const char * text, void *
     if (line.find("offload") != std::string::npos ||
         line.find("OpenCL") != std::string::npos ||
         line.find("opencl") != std::string::npos ||
-        line.find("GPU") != std::string::npos) {
+        line.find("GPU") != std::string::npos ||
+        line.find("Vulkan") != std::string::npos ||
+        line.find("vulkan") != std::string::npos) {
         std::lock_guard<std::mutex> lock(status_mutex);
         if (line.find("offload") != std::string::npos || line.find("offloaded") != std::string::npos) {
             gpu_offload_report = "GPU_OFFLOAD_LOG=" + line;
@@ -102,7 +104,7 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeVersion(JNIEnv *env, jobject) {
     const char *version = llama_version();
     if (version == nullptr) return nullptr;
-    const std::string build_info = std::string("VIRUS_NATIVE_BUILD=experimental-opencl-8layers; llama.cpp=") + version;
+    const std::string build_info = std::string("VIRUS_NATIVE_BUILD=experimental-opencl-vulkan-8layers; llama.cpp=") + version;
     return env->NewStringUTF(build_info.c_str());
 }
 
@@ -134,7 +136,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeLoad(JNIEnv *env, jobject, jstri
     // Experimental OpenCL mode: offload the benchmark-selected eight layers to Adreno.
     params.n_gpu_layers = VIRUS_EXPERIMENTAL_GPU_LAYERS;
     LOGE("llama.cpp system: %s", llama_print_system_info());
-    LOGE("Experimental OpenCL inference requested; GPU layers: %d", params.n_gpu_layers);
+    LOGE("Experimental OpenCL + Vulkan inference requested; GPU layers: %d", params.n_gpu_layers);
     loaded_model = llama_model_load_from_file(requested.c_str(), params);
     if (loaded_model == nullptr) {
         LOGE("Failed to load model: %s", requested.c_str());
