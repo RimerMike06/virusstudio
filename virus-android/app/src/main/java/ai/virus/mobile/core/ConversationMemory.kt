@@ -17,10 +17,7 @@ interface ConversationMemory {
     suspend fun recent(limit: Int = 30): List<ConversationMessage>
 }
 
-/**
- * Development-only storage. Replace with Room + encrypted-at-rest storage
- * before shipping persistent conversation history.
- */
+/** In-memory implementation for tests and lightweight development use. */
 class InMemoryConversationMemory : ConversationMemory {
     private val messages = mutableListOf<ConversationMessage>()
 
