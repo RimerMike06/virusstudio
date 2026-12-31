@@ -13,6 +13,10 @@ on:
       - ".github/workflows/experimental-opencl-android.yml"
   workflow_dispatch:
 
+concurrency:
+  group: virus-experimental-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-opencl-apk:
     runs-on: ubuntu-latest
