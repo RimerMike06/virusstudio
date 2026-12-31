@@ -29,8 +29,8 @@ FetchContent_Declare(
     GIT_SHALLOW FALSE
 )
 # Vulkan headers and loader are supplied by the Android NDK; glslc is installed by CI.
-set(Vulkan_INCLUDE_DIR "$ENV{ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include")
-set(Vulkan_LIBRARY "$ENV{ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libvulkan.so")
+set(Vulkan_INCLUDE_DIR "$ENV{VULKAN_INCLUDE_DIR}")
+set(Vulkan_LIBRARY "$ENV{VULKAN_LIBRARY}")
 set(Vulkan_GLSLC_EXECUTABLE "$ENV{VULKAN_GLSLC_EXECUTABLE}" CACHE FILEPATH "" FORCE)
 find_package(Vulkan REQUIRED)
 
