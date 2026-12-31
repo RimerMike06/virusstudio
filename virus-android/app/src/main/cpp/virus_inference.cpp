@@ -94,7 +94,8 @@ static void throw_java(JNIEnv *env, const char *message) {
 extern "C" JNIEXPORT jstring JNICALL
 Java_ai_virus_mobile_model_LlamaCppEngine_nativeStatus(JNIEnv *env, jobject) {
     std::lock_guard<std::mutex> lock(status_mutex);
-    const std::string combined = inference_status + " · " + gpu_diagnostics + " · " + gpu_offload_report;\n    return env->NewStringUTF(combined.c_str());
+    const std::string combined = inference_status + " · " + gpu_diagnostics + " · " + gpu_offload_report;
+    return env->NewStringUTF(combined.c_str());
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -339,7 +340,7 @@ Java_ai_virus_mobile_model_LlamaCppEngine_nativeGenerate(
                      chunk_number, prefill_chunks, elapsed);
             }
             LOGE("Prompt prefill watchdog stopped: chunk=%d/%d",
-                 chunk_number, prefill_chunks);
+                 chunk_number, chunk_number);
         });
 
         const int decode_result = llama_decode(ctx, batch);
